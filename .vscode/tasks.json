@@ -1,0 +1,105 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Aplikacja • Release",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "publish",
+        "application/src/App/App.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-o",
+        "application/publish/win-x64"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Aplikacja • DEMO",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "application/src/App/App.csproj",
+        "-c",
+        "Release",
+        "--",
+        "--demo"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Testy .NET",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "test",
+        "application/tests/Tests.csproj",
+        "-c",
+        "Release"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "RTL • Icarus",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "tools/test.py",
+        "--rtl-only"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "RTL • Classic 64K",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "fpga20kprimer/sim/full.py",
+        "189"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Integracja DTP",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "fpga20kprimer/sim/dtp_test.py",
+        "--integration",
+        "--top",
+        "189"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "FPGA • synteza i P&R",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "fpga20kprimer/scripts/build.py",
+        "--mhz",
+        "189"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "FPGA • analiza STA",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "fpga20kprimer/scripts/build.py",
+        "--analyze",
+        "--mhz",
+        "189"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

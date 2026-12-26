@@ -1,0 +1,125 @@
+namespace DramTester.App;
+
+internal sealed partial class Shell
+{
+    readonly TextBox query = Edit("", "Oznaczenie, ID, producent, data…");
+    readonly ComboBox sort = Pick(["Najnowsze", "Najstarsze", "Najwięcej błędów", "Oznaczenie"]), filter = Pick(["Wszystkie", "PASS", "FAIL", "ABORTED", "FAULT"]);
+    readonly ListBox history = new() { Background = Black };
+    readonly TextBlock details = Note("Wybierz sesję po lewej."), comparison = Note("", Mint), historyCount = T("", 13, Muted);
+    readonly MemoryMap historical = new(false);
+    Session? selected, baseline;
+    List<HistoryItem> historyItems = [];
+    Control HistoryPage()
+    {
+        resources.Add(historical);
+        var title = Col("Auto,*,180,150,90", T(Device.Demo ? "Historia  /  DEMO" : "Historia pomiarów", 19, Ink, true), query, sort, filter, Btn("Szukaj", () => Run(LoadHistory), Mint));
+        sort.SelectionChanged += (_, _) => Run(LoadHistory); filter.SelectionChanged += (_, _) => Run(LoadHistory);
+        query.KeyDown += (_, e) => { if (e.Key == Key.Enter) Run(LoadHistory); };
+        history.SelectionChanged += (_, _) =>
+        {
+            if (history.SelectedIndex >= 0 && history.SelectedIndex < historyItems.Count)
+                Run(() => SelectSession(historyItems[history.SelectedIndex].Id));
+        };
+        var compare = Btn("Porównaj z następną", () =>
+        {
+            if (selected == null) return; baseline = selected; comparison.Text = $"Punkt odniesienia: {selected.Started.LocalDateTime:g}. Wybierz inną sesję.";
+        });
+        var restore = Btn("Przywróć ustawienia", () =>
+        {
+            if (selected == null) return;
+            if (vm.Sweep != null || vm.Status.Active) { vm.Say("Nie można zmienić ustawień w trakcie testu.", true); return; }
+            SetConfig(selected.Config); if (Device.Demo) scenario.SelectedIndex = selected.Scenario;
+            OpenPage(0); vm.Say("Odtworzono konfigurację sesji.");
+        }, Mint);
+        var bar = Col("*,*,86,86", compare, restore, Btn("CSV", () => { if (selected != null) Run(() => Export(selected, "csv")); }), Btn("JSON", () => { if (selected != null) Run(() => Export(selected)); }));
+        var meta = Scroll(Stack(8, details, comparison)); meta.MaxHeight = 220;
+        return Row("Auto,*", Card(title, 12), Col("1.12*,*", Card(Row("Auto,*,Auto",
+            T("  DATA                   UKŁAD               PROFIL     WYNIK      BŁĘDY", 12, Muted, true, true), history, historyCount)),
+            Card(Row("Auto,Auto,*,Auto", T("Szczegóły sesji", 18, Ink, true), meta, historical, bar))));
+    }
+    async Task LoadHistory()
+    {
+        IEnumerable<HistoryItem> all = await Device.History.ListAsync(query.Text ?? "");
+        if (filter.SelectedIndex > 0) all = all.Where(i => i.Result == (string?)filter.SelectedItem);
+        historyItems = (sort.SelectedIndex switch { 1 => all.OrderBy(i => i.Started), 2 => all.OrderByDescending(i => i.Errors), 3 => all.OrderBy(i => i.Marking), _ => all }).ToList();
+        history.ItemsSource = historyItems.Select(i =>
+        {
+            var name = (i.Marking + " " + i.Identifier).Trim(); if (name.Length > 18) name = name[..17] + "…";
+            return $"{i.Started:yyyy-MM-dd HH:mm}   {name,-18}  {i.Speed,3} ns   {i.Result,-8} {i.Errors,8:N0}";
+        }).ToArray();
+        history.FontFamily = Mono; history.FontSize = 13;
+        historyCount.Text = historyItems.Count == 0 ? "Brak sesji spełniających kryteria." : $"Znaleziono: {historyItems.Count}";
+    }
+    async Task SelectSession(long id)
+    {
+        selected = await Device.History.GetAsync(id);
+        var s = selected.Result; var c = selected.Config;
+        details.Text = $"{selected.Started.LocalDateTime:g}   •   {c.Manufacturer} {c.Marking}   •   ID {c.Identifier}   •   {c.DateCode}\n" +
+        $"{s.State.ToString().ToUpperInvariant()}   •   {c.Suite}   •   {s.Seconds:F2} s   •   {(s.Complete ? "pełny" : "niepełny")}   •   {c.Timing.Speed} ns\n" +
+        $"Błędy: {s.Errors:N0}   /   bity: {s.Bits:N0}   /   adresy: {s.Unique:N0}   /   utracone: {s.Dropped:N0}\n" +
+        $"DQ0–3: {string.Join(" / ", s.Dq)}   •   {selected.Firmware}   •   {selected.Build}\n{c.Comment}";
+        details.Foreground = s.State == DeviceState.Fail ? Red : Ink;
+        historical.Update(s, c.Algorithms.Contains("Retention"));
+        if (baseline is Session b) comparison.Text = $"Względem {b.Config.Marking} ({b.Started.LocalDateTime:g}):  Δ błędów {s.Errors - b.Result.Errors:+#;-#;0},  Δ adresów {s.Unique - b.Result.Unique:+#;-#;0},  Δ czasu {s.Seconds - b.Result.Seconds:+0.00;-0.00;0} s";
+    }
+
+    readonly ComboBox trigger = Pick(Tester.Triggers, 7);
+    readonly NumericUpDown triggerWidth = Num(2, 1, 255);
+    readonly TextBox triggerAddress = Edit("0000"), cell = Edit("0000"), data = Edit("A");
+    readonly TextBlock cellResult = T("—", 22, Mint, true, true), deviceState = T("", 21, Mint, true, true);
+    readonly string[] labels = ["Model FPGA", "Płytka", "Firmware", "Protokół", "Build ID", "Referencja", "PLL", "Rozdzielczość", "LOCK", "DUT • sterowanie", "TX / RX", "CRC / framing", "FIFO • odrzucone", "Refresh / spóźnienia"];
+    readonly TextBlock[] values = Enumerable.Range(0, 14).Select(_ => T("", 14, Ink, true, true)).ToArray();
+    readonly StackPanel maintenance = Stack(11);
+    readonly CheckBox ledReady = Check("READY"), ledPass = Check("PASS"), ledFail = Check("FAIL");
+    readonly TextBlock capabilities = T("", 13, Muted, false, true);
+    Task ManualLeds() => Device.LedAsync(true, ledReady.IsChecked == true, ledPass.IsChecked == true, ledFail.IsChecked == true);
+    Task AutoLeds() => Device.LedAsync(false, false, false, false);
+    Control DevicePage()
+    {
+        var info = Stack(13, T("Tang Primer 20K", 19, Ink, true), deviceState, Divider());
+        for (int i = 0; i < values.Length; i++) info.Children.Add(Col("*,Auto", T(labels[i], 14, Muted), values[i]));
+        info.Children.Add(Btn("PING   ↔   sprawdź komunikację", () => Run(Device.PingAsync, "PING: odebrano odpowiedź"), Mint));
+        var trig = Stack(11, T("Wyzwalanie oscyloskopu", 17, Ink, true), Pair("TRYB", trigger), Col("*,*", Pair("SZEROKOŚĆ • TAKTY", triggerWidth), Pair("ADRES • HEX", triggerAddress)),
+            Btn("Ustaw trigger", () => Run(ApplyTrigger, "Ustawiono wyzwalanie"), Mint),
+            Note("Impuls ERROR pojawia się dopiero po porównaniu próbki. W trybie MATCH_ADDRESS porównywany jest pełny adres."));
+        var auto = Stack(11, T("Praca autonomiczna", 17, Ink, true),
+            Note("Użyj konfiguracji z zakładki Test dla przycisku START na płytce. Ustawienia są ulotne; zatwierdzenie nie rozpoczyna testu."),
+            Btn("Zastosuj ustawienia dla START", () => Run(() => Device.ApplyAsync(ReadConfig()), "Zapisano konfigurację roboczą")),
+            Divider(), T("Sygnalizacja LED", 16, Ink, true),
+            Note("W trybie ręcznym diody nie sygnalizują wyniku testu.", Amber),
+            Line(14, ledReady, ledPass, ledFail),
+            Col("*,*", Btn("Ustaw ręcznie", () => Run(ManualLeds, "LED • sterowanie ręczne")),
+                Btn("Automatycznie", () => Run(AutoLeds, "LED • automatycznie"))));
+        var io = Stack(12, T("Operacje ręczne", 18, Ink, true), Note("Włączenie zasilania dotyczy linii sterującej DUT. Układ nie mierzy napięcia. Sesja ma ograniczony czas.", Amber),
+            Col("*,*", Btn("Włącz DUT", () => Run(() => Device.PowerAsync(true))), Btn("Wyłącz DUT", () => Run(() => Device.PowerAsync(false)))),
+            Divider(), Col("*,*", Pair("ADRES • HEX", cell), Pair("DANE • HEX 0–F", data)),
+            Col("*,*", Btn("Odczytaj", () => Run(async () => cellResult.Text = $"0x{cell.Hex():X4}   →   {(await Device.ReadAsync(cell.Hex())):X}")), Btn("Zapisz", () => Run(() => Device.WriteAsync(cell.Hex(), data.Hex()), "Wykonano zapis"))),
+            cellResult, Btn("Testuj ten adres w pętli", () => RunLoop()), Divider(),
+            T("Możliwości", 16, Ink, true), capabilities, Note("DTP 1   •   RAS-only   •   65 536 × 4 b\nMapa DQ   •   Retencja   •   Sweep\nUART 115200   •   8N1"),
+            Note(Device.Demo ? "DEMO • dane generuje symulator. Ustaw scenariusz i seed w zakładce Test. Nie otwieramy portów COM." : "Port otwierany wyłącznie po kliknięciu Połącz. Nie odłączaj DUT podczas operacji.", Device.Demo ? Lilac : Amber));
+        maintenance.Children.Add(Card(trig)); maintenance.Children.Add(Card(auto));
+        return Col("*,*,*", Card(Scroll(info)), Scroll(maintenance), Card(Scroll(io)));
+    }
+    void RunLoop()
+    {
+        try { int a = cell.Hex(); OpenPage(0); MapAction("Testuj w pętli", a, a); }
+        catch (Exception ex) { vm.Say(ex.Message, true); }
+    }
+    async Task ApplyTrigger()
+    {
+        await Device.TriggerAsync(trigger.SelectedIndex, triggerWidth.N(), triggerAddress.Hex());
+        wave.Trigger = trigger.SelectedIndex; wave.WidthTicks = triggerWidth.N(); wave.InvalidateVisual();
+    }
+    void UpdateDevice()
+    {
+        if (tab != 5) return;
+        var s = vm.Status;
+        deviceState.Text = vm.Connected ? s.State.ToString().ToUpperInvariant() : "OFFLINE";
+        deviceState.Foreground = state.Foreground;
+        capabilities.Text = vm.Connected ? $"GET_CAPABILITIES   0x{Device.Capabilities:X8}" : "—";
+        string[] v = ["GW2A-LV18PG256C8/I7","Lite Dock • PCB 1.1",Device.Firmware,"DTP 1",Device.Build,"27 MHz",
+            $"{Clock:g} MHz",$"{1000/Clock:F3} ns",s.Pll?"TAK":"NIE",s.Power?"ON":"OFF",$"{Device.Tx} / {Device.Rx}",
+            $"{Device.CrcErrors} / {Device.FramingErrors}",s.Dropped.ToString(),$"{s.Refreshes} / {s.Missed}"];
+        for (int i = 0; i < values.Length; i++) values[i].Text = !vm.Connected && i >= 2 ? "—" : v[i];
+    }
+}

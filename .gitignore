@@ -1,0 +1,16 @@
+**/bin/
+**/obj/
+**/impl/
+**/build/
+**/publish/
+*.user
+*.vvp
+*.vcd
+*.fst
+*.log
+__pycache__/
+.vs/
+*.db*
+*.bak
+*.tmp
+*.gprj.user

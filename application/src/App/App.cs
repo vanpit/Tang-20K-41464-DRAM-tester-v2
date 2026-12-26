@@ -1,0 +1,259 @@
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Avalonia.Platform.Storage;
+
+namespace DramTester.App;
+
+public sealed partial class App : Application
+{
+    internal static bool VerificationFailed;
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        try
+        {
+            AppBuilder.Configure<App>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+            if (VerificationFailed) Environment.ExitCode = 1;
+        }
+        catch (Exception ex) when (args.Contains("--demo") && args.Contains("--verify-ui"))
+        {
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "verification-error.log"), ex.ToString());
+            Environment.ExitCode = 1;
+        }
+    }
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var args = desktop.Args ?? [];
+            desktop.MainWindow = new Shell(args.Contains("--demo"), args.Contains("--demo") && args.Contains("--verify-ui"));
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+}
+
+internal sealed record Preferences(int X, int Y, double Width, double Height, TestConfig Config, int Scenario);
+internal sealed partial class BenchViewModel : ObservableObject
+{
+    public Tester Device { get; }
+    public Snapshot Status => Device.Status;
+    public bool Connected => Device.Connected;
+    public bool Busy { get; private set; }
+    readonly SemaphoreSlim io = new(1, 1);
+    [ObservableProperty] string notice = "";
+    [ObservableProperty] bool warning;
+    public CancellationTokenSource? Sweep { get; set; }
+    public event Action? Changed;
+    public BenchViewModel(bool demo, string? storageFolder) => Device = new(demo, storageFolder);
+    public void Say(string msg, bool error = false) { Warning = error; Notice = msg; }
+    public async Task Run(Func<Task> action, string? success = null)
+    {
+        await io.WaitAsync();
+        Busy = true;
+        try
+        {
+            await action();
+            if (success != null) Say(success);
+        }
+        catch (OperationCanceledException) { Say("Anulowano."); }
+        catch (Exception ex) { Say(ex.Message, true); }
+        finally { Busy = false; io.Release(); Changed?.Invoke(); }
+    }
+    [RelayCommand]
+    public async Task PollAsync()
+    {
+        if (!Connected || Busy || Sweep != null) return;
+        await Run(Device.PollAsync);
+    }
+    [RelayCommand]
+    public async Task StopAsync()
+    {
+        if (Sweep != null) { Sweep.Cancel(); return; }
+        await Run(Device.StopAsync, "Zatrzymywanie po bieżącej operacji");
+    }
+    [RelayCommand]
+    public Task PauseAsync() => Run(Status.State == DeviceState.Paused ? Device.ResumeAsync : Device.PauseAsync);
+}
+
+internal sealed partial class Shell : Window
+{
+    readonly BenchViewModel vm;
+    Tester Device => vm.Device;
+    readonly TextBlock connection = T(), firmware = T("", 12, Muted), notice = T("", 13, Amber), status = T("", 13, Muted, true, true);
+    readonly ComboBox port = Pick([]), baud = Pick(["115200"]);
+    readonly Button connect;
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    readonly string settings;
+    readonly ContentControl host = new() { HorizontalContentAlignment = H.Stretch, VerticalContentAlignment = V.Stretch };
+    readonly List<Button> navigation = [];
+    readonly Control[] pages;
+    readonly bool verify;
+    bool closing;
+    int tab;
+    readonly List<IDisposable> resources = [];
+    readonly static JsonSerializerOptions Json = new() { WriteIndented = true };
+    public Shell(bool demo, bool verify)
+    {
+        this.verify = verify;
+        vm = new(demo, verify ? CaptureFolder : null); DataContext = vm;
+        Title = "41464 DRAM Tester v2" + (demo ? "   •   DEMO" : "");
+        Width = 1440; Height = 900; MinWidth = 720; MinHeight = 500;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        settings = Path.Combine(HistoryStore.Home, demo ? "demo-ui.json" : "ui.json");
+        connect = Btn("Połącz", () => Run(Toggle));
+        connection.FontSize = 13;
+        notice.TextTrimming = TextTrimming.CharacterEllipsis;
+        notice.MaxWidth = 530;
+        vm.PropertyChanged += (_, _) =>
+        {
+            notice.Text = vm.Notice; ToolTip.SetTip(notice, vm.Notice); notice.Foreground = vm.Warning ? Amber : Muted;
+        };
+        var nav = Line(2);
+        foreach (var name in new[] { "TEST", "TIMINGI", "RETENCJA", "CHARAKTERYSTYKA", "HISTORIA", "URZĄDZENIE" })
+        {
+            int idx = navigation.Count;
+            var b = Btn(name, () => OpenPage(idx)); b.Padding = new(19, 8); b.FontSize = 13;
+            b.Background = Brushes.Transparent; b.CornerRadius = new(0); b.BorderThickness = new(0, 0, 0, 2);
+            nav.Children.Add(b); navigation.Add(b);
+        }
+        pages = [TestPage(), TimingPage(), SweepPage(true), SweepPage(false), HistoryPage(), DevicePage()];
+        var footer = Col("Auto,*,Auto", status, notice, Btn("Eksportuj wyniki ↗", () => Run(() => Export(Device.Current))));
+        var frame = Row("Auto,Auto,*,Auto", Header(), nav, host, footer);
+        frame.Margin = new(16, 12); frame.MaxWidth = 1850; frame.MaxHeight = 1200;
+        frame.MinWidth = 1190; frame.MinHeight = 700;
+        Content = new ScrollViewer { Background = Black, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = frame };
+        // Give the dashboard a finite viewport, including when a small monitor needs scrolling.
+        SizeChanged += (_, e) => { frame.Width = Math.Max(1190, e.NewSize.Width - 32); frame.Height = Math.Max(700, e.NewSize.Height - 24); };
+        RefreshPorts(); OpenPage(0);
+        SetConfig(new TestConfig()); LoadSettings();
+        vm.Changed += Refresh;
+        timer.Tick += (_, _) => vm.PollCommand.Execute(null);
+        Opened += async (_, _) =>
+        {
+            if (demo) await vm.Run(Toggle);
+            Refresh(); timer.Start();
+            if (verify) await VerifyAsync();
+        };
+        Closing += Shutdown;
+    }
+    void LoadSettings()
+    {
+        if (verify || !File.Exists(settings)) return;
+        try
+        {
+            var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(settings))!;
+            var screen = Screens.ScreenFromPoint(new(p.X + 60, p.Y + 10));
+            if (screen != null && screen.WorkingArea.Contains(new PixelPoint(p.X + 60, p.Y + 10)))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual; Position = new(p.X, p.Y);
+                Width = Math.Min(p.Width, screen.WorkingArea.Width / screen.Scaling);
+                Height = Math.Min(p.Height, screen.WorkingArea.Height / screen.Scaling);
+            }
+            SetConfig(p.Config); scenario.SelectedIndex = p.Scenario;
+        }
+        catch (Exception e) { vm.Say("Ustawienia: " + e.Message, true); }
+    }
+    async void Shutdown(object? sender, WindowClosingEventArgs e)
+    {
+        if (closing) return;
+        closing = true; e.Cancel = true; timer.Stop(); vm.Sweep?.Cancel();
+        try
+        {
+            if (!verify)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
+                var p = new Preferences(Position.X, Position.Y, Width, Height, ReadConfig(), scenario.SelectedIndex);
+                await File.WriteAllTextAsync(settings, JsonSerializer.Serialize(p, Json));
+            }
+        }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
+        finally
+        {
+            try { await Device.DisposeAsync(); }
+            finally { foreach (var d in resources) d.Dispose(); Dispatcher.UIThread.Post(Close); }
+        }
+    }
+    void OpenPage(int index)
+    {
+        tab = index;
+        host.Content = pages[index];
+        for (int i = 0; i < navigation.Count; i++)
+        {
+            navigation[i].BorderBrush = i == index ? Mint : Brushes.Transparent;
+            navigation[i].Foreground = i == index ? Mint : Muted;
+        }
+        if (index == 4) Run(LoadHistory);
+        Refresh();
+    }
+    Control Header()
+    {
+        var chip = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M5,3 H29 V31 H5 Z M0,7 H5 M0,14 H5 M0,21 H5 M0,28 H5 M29,7 H34 M29,14 H34 M29,21 H34 M29,28 H34 M9,22 H14 V12 H20 V22 H25"),
+            Stroke = Mint,
+            StrokeThickness = 2,
+            Width = 36,
+            Height = 36,
+            VerticalAlignment = V.Center
+        };
+        var brand = Line(9, chip, T("41464", 23, Ink, true, true), T("/", 20, Muted), T("DRAM Tester", 20, Ink, true), Card(T("v2", 12, Mint, true), 5, Elevated));
+        var badge = Card(T("DEMO", 13, Lilac, true), 6, Elevated); badge.IsVisible = Device.Demo;
+        return Col("Auto,*,Auto,Auto,Auto,120,110,36,100", brand, T("   Tang Primer 20K", 14, Muted), firmware, badge, connection, port, baud, Btn("↻", RefreshPorts), connect);
+    }
+    void RefreshPorts()
+    {
+        if (vm.Connected) return;
+        try { port.ItemsSource = Device.Demo ? ["DEMO"] : Tester.Ports(); port.SelectedIndex = Device.Demo ? 0 : -1; }
+        catch (Exception e) { vm.Say(e.Message, true); }
+    }
+    async Task Toggle()
+    {
+        if (vm.Connected) await Device.DisconnectAsync();
+        else
+        {
+            if (port.SelectedItem is not string id) throw new InvalidOperationException("Wybierz port.");
+            await Device.ConnectAsync(id, int.Parse((string)baud.SelectedItem!));
+            if (profile.MHz != Device.MHz) SetProfile(TimingProfile.Create(profile.Speed, Device.MHz));
+        }
+    }
+    void Run(Func<Task> f, string? message = null) => _ = vm.Run(f, message);
+    void Refresh()
+    {
+        var s = vm.Status;
+        bool on = vm.Connected;
+        connect.Content = on ? "Rozłącz" : "Połącz";
+        port.IsHitTestVisible = baud.IsHitTestVisible = port.Focusable = baud.Focusable = !on;
+        connect.IsEnabled = vm.Sweep == null;
+        connection.Text = on ? "●  Połączono" : "○  Rozłączono"; connection.Foreground = on ? Mint : Muted;
+        firmware.Text = on ? "FW " + Device.Firmware : "";
+        status.Text = on ? $"PLL {(s.Pll ? "LOCK" : "—")}  {Device.MHz:g} MHz   •   DUT ster. {(s.Power ? "ON" : "OFF")}   •   {Device.Config.Timing.Speed} ns   •   DTP 1   •   CRC {Device.CrcErrors}" : "OFFLINE   •   Brak danych urządzenia";
+        foreach (var sweep in sweeps)
+        {
+            sweep.start.IsEnabled = on && !s.Active && vm.Sweep == null;
+            sweep.stop.IsEnabled = vm.Sweep != null;
+            sweep.form.IsEnabled = vm.Sweep == null;
+        }
+        UpdateTest(s);
+        UpdateDevice();
+    }
+    async Task<string?> PathFor(string stem, string extension)
+    {
+        var f = await StorageProvider.SaveFilePickerAsync(new()
+        {
+            Title = "Zapisz wyniki",
+            SuggestedFileName = stem + "." + extension,
+            DefaultExtension = extension,
+            FileTypeChoices = [new(extension.ToUpperInvariant()) { Patterns = ["*." + extension] }]
+        });
+        return f?.TryGetLocalPath();
+    }
+    async Task Export(Session s, string ext = "json")
+    {
+        if (s.Result.RunId == 0) throw new InvalidOperationException("Brak wyników do eksportu.");
+        if (await PathFor("41464-" + s.Result.RunId, ext) is string p)
+        { await HistoryStore.ExportAsync(p, s); vm.Say("Zapisano " + p); }
+    }
+}

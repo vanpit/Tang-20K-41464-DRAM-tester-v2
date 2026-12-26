@@ -1,0 +1,15 @@
+global using Avalonia;
+global using Avalonia.Controls;
+global using Avalonia.Controls.Primitives;
+global using Avalonia.Input;
+global using Avalonia.Layout;
+global using Avalonia.Media;
+global using Avalonia.Media.Imaging;
+global using Avalonia.Platform;
+global using Avalonia.Threading;
+global using System.Globalization;
+global using System.Text.Json;
+global using DramTester.Core;
+global using static DramTester.App.Design;
+global using H = Avalonia.Layout.HorizontalAlignment;
+global using V = Avalonia.Layout.VerticalAlignment;

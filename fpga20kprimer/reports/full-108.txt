@@ -1,0 +1,1 @@
+108 MHz state=7 read=655360 written=720896 refresh=72013 max_row_us=3413.704 op_ns=666.667 suite_ms=962.934259

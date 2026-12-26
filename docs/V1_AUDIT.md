@@ -1,0 +1,17 @@
+# Audyt Primer V1
+
+Lokalny main = origin/main = 3a65501 według lokalnych referencji, bez późniejszych zmian roboczych. Nie wykonano fetch ani zapisu V1. Źródła: Firmware/Tang 41464 dram tester, PCB/Tang 41464 tester 1.1, README i BOM. Reprodukcja w V2: `python tools/test.py --quick --audit`. Kategorie: **S** źródło, **R** symulacja RTL, **D** dokumentacja, **P** przyszły pomiar.
+
+| Ustalenie | Dowód i skutek |
+|---|---|
+| READ_DATA po CAS i OE | **S/R** dramroutines.v; od RAS liczniki release/sample wynoszą 12/16, 16/19, 20/23, 24/29. Spóźnienie odpowiednio 21,16 / 15,87 / 15,87 / 26,46 ns. RAS również nie ma zapewnionego zapasu hold. **D** tOFF może wynosić zero. **P** pojemność i faktyczne zwolnienie. |
+| MATS+ bez refresh | **S/R** main.v trzyma wiersz przez 256 kolejnych kolumn. [Test](../fpga20kprimer/sim/v1_mats.sv) po uruchomieniu wymusza wejście w MATS zamiast XOR, model PLL 2,646 ns półokresu. Zarejestrowano 65 536 zapisów; od ostatniego CAS zapisu wiersza 0 do pierwszego CAS odczytu 26 600 963 ns przy klasie 80. **D** 4 ms to wymaganie m.in. MB81464, nie wszystkich możliwych DRAM. |
+| Zasilanie i wynik | **S/R** [Test PHY](../fpga20kprimer/sim/audit.sv) po błędzie wycofuje test_in_progress: zasilanie znika jeszcze w READ, także dla 150. To wymuszenie na interfejsie, nie pomiar zwłoki main. Zapis wystawia OK już w WRITE, przed zakończeniem. W main końcowy PASS dodatkowo zależy od test_completed. |
+| Bufory | **S** CE U1/U2 stale 0, WAIT_WR_TO_IDLE: /OE U3=0, DIR=1, DQ FPGA w Z; możliwość prądu wstecznego i pływającego wejścia. CST K14 UP przeciwnie do R16. **P** napięcia i kolejność zboczy. |
+| Start | **S** 65535/27 MHz ≈2,427 ms bez ośmiu oddzielnych cykli. button_start.v odwraca T2, dwa FF, 500000 taktów stabilności; przytrzymany przez reset może generować start. led_ready sterowane zakończeniem resetu, nie stanem testera. |
+| Zegar i reset | **S** gprj gw2a18c-011, rPLL IDIV=1 FB=7 ODIV=4 z wejścia 27 MHz; SDC rozcina zegary pochodne. Zsynchronizowane żądania, ale adres i dane zatrzaskiwane bez kontroli czasu ścieżki. Zwolnienie resetu oraz LOCK asynchroniczne. |
+| UART | **S** uart_rx.v wykrywa start również na pierwszym FF, próbkuje surowe rx_pin, S_STOP liczy czas bez sprawdzenia poziomu. uart_rx_wrapper.v mapuje pojedyncze znaki bez integralności. uart_tx.v, uart_tx_opts_pkg.v i uart_tx_wrapper.v obsługują łańcuchy tekstowe bez kolejkowania, wyzwalanie zboczem; zdarzenie podczas busy może zniknąć. main czeka na !uart_tx_busy nawet przy obsłudze błędu. |
+| Liczniki i priorytety | **S** q/Q zmieniają selektor po 17 lub 256, nie każda liczba jest wybieralna; 0 oznacza pierwszy przebieg. Górna granica FFFF osiągalna na tej siatce. W aktywnym teście konfiguracja blokowana. Uprzywilejowanie komunikatu progress względem zwykłej obsługi; kombinacyjny case może nadpisać next_test_stage ustawiony dla błędu, gdy równocześnie znika pending. Nie wykazano błędnego adresu na płytce. |
+| Adresowanie | **S** naturalne obcięcie do 16 bitów jest celowe. Licznik MATS schodzi do 0, nie poniżej; nowe powtórzenie przywraca XOR. fail_address pochodzi z bieżącego generatora, nie z fizycznego rejestru transakcji. **R** w V2 osobno sprawdzono 0000 i FFFF oraz pełną permutację. |
+
+Nie znaleziono przesłanek do przypisywania V1 dodatkowego błędu signed, wielokrotnego sterownika lub zatrzasku wyłącznie na podstawie lektury. Nie jest to dowód formalny. Projekt nie odtwarza błędów elektrycznych nawet w LEGACY STRESS.

@@ -1,0 +1,4 @@
+# IDE stores its project options beside the generated netlist.
+!impl/
+impl/*
+!impl/PrimerV2_process_config.json

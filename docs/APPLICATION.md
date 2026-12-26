@@ -1,0 +1,43 @@
+# 41464 DRAM Tester v2 • Windows x64
+
+## Budowanie i bezpieczna próba
+
+W katalogu głównym projektu, PowerShell i .NET 10 SDK:
+
+```powershell
+dotnet build application/src/App/App.csproj -c Release
+dotnet publish application/src/App/App.csproj -c Release -r win-x64 --self-contained true -o application/publish/win-x64
+& '.\application\publish\win-x64\DramTester.exe' --demo
+```
+
+Wersja samodzielna wymaga **całego** katalogu publikacji, nie tylko EXE. Program nie jest programatorem. W trybie DEMO nie wylicza fizycznych portów, nie otwiera ich i nie steruje żadnym sprzętem. Bez flagi startuje rozłączony, wymaga wybrania portu i kliknięcia Połącz. Obecnie 115200, 8N1. Numer COM nie identyfikuje programatora. Przygotowanie fizycznego stanowiska: [plan walidacji](HARDWARE_VALIDATION_PLAN.md).
+
+## Praca
+
+- **Test** — wybierz oznaczenie, klasę, zestaw, rzeczywistą liczbę przebiegów (1–65536) albo tryb ciągły. Przewiń listę algorytmów; strzałka przesuwa pozycję w górę. Niżej są pola zakresu, DQ, seed, metryka oraz 14 scenariuszy DEMO. Do szybkiego obejrzenia wyników wybierz błędy sporadyczne i STANDARD. Domyślne wartości liczbowe są dziesiętne, adresy i pola HEX bez prefiksu. Start i zatrzymanie pozostają poza przewijanym obszarem. Pauza wyłączona dla retencji i przerwy 4 ms. Wyłączenie refresh jest próbą poza normalnymi wymaganiami.
+- **Mapa** — oś X to kolumna, Y to wiersz; adres to Y:X w zapisie szesnastkowym. Kółko powiększa wokół wskaźnika. Po powiększeniu przeciąganie przesuwa obraz; Shift + przeciąganie wybiera prostokąt. Podwójne kliknięcie lub 1:1 przywraca całość. Prawy przycisk otwiera akcje adresu, wiersza, kolumny, obszaru, pętli, triggera, schowka i szczegółów. Akcje testowe uruchamiają test z zaznaczonym zakresem. Filtry DQ i rodzaju nie zmieniają liczników. Grafit oznacza brak potwierdzenia lub ukryty błąd, nie wynik PASS. Czerwień wymaga co najmniej dwóch obserwacji. Z powodu ograniczonej liczby rekordów po stronie sprzętowej liczba trafień stanowi dolną granicę; bitmapa jest maską OR. Urządzenie nie przesyła mapy poprawnych komórek w trakcie testu: pełne potwierdzenie zakresu pojawia się po ukończeniu, w DEMO również w czasie rzeczywistym.
+- **Timingi** — wybierz profil lub importuj [JSON](../profiles/), zmień wartości w tabeli, porównaj liczbę taktów, efekt i błąd kwantyzacji. „Limit” oznacza ograniczenie układu, nie osobne wyjście. U dołu tabeli są parametry inicjalizacji, refresh i kalibracji. Przeciągaj zbocza CAS, koniec RAS lub marker SAMPLE w widoku READ; kółko zmienia zoom, przeciąganie tła przewija. Widoki łączone i inicjalizacja pokazują przykładową parę cykli, bez przerwy między rozkazami ani pełnej zwłoki po włączeniu. To diagram programu PHY, nie odczyt oscyloskopu. Trigger zdarzeń zależnych od danych nie jest przewidywany przez diagram. Przy zmianie częstotliwości raportowanej przez HELLO generowany jest profil odpowiedniej klasy dla nowego zegara, np. 162 zamiast 189 MHz. Nie stosuj profilu JSON z innej częstotliwości.
+- **Retencja** — w DEMO wybierz „Słaba retencja”. Zakres 1–1000 ms, krok liniowy lub mnożnik logarytmiczny większy od 1. Pierwszy wykryty błąd i mapa najsłabszych komórek dotyczą najmniejszego kompletnego punktu z błędami. Kliknięcie wykresu lub wiersza pokazuje mapę danego punktu. Nie jest to pomiar retencji samej komórki niezależny od aktywacji wiersza.
+- **Charakterystyka** — w DEMO wybierz „Zbyt wolna pamięć”. X i opcjonalne Y są wartościami żądanymi w ns. Krok dodatni, kierunek wynika z granic. Graniczne PASS jest ponawiane na żądanie. Kolor zielony oznacza wynik w progu liczby błędów, czerwony powyżej, szary punkt niepełny. Δ to odstęp między min. PASS i maks. FAIL, nie gwarantowany margines układu; przy wielu Y i niemonotoniczności oceń każdy przekrój osobno. Limit 1024 punktów przed powtórzeniami. Mapa nie stanowi certyfikacji katalogowej.
+- **Historia** — lokalny SQLite w `%LOCALAPPDATA%\41464 DRAM Tester v2`, rozdzielone `demo.db` i `measurements.db` oraz oddzielne ustawienia okna. Przycisk porównania zapamiętuje sesję odniesienia; następnie wybierz inną. Odtworzenie konfiguracji nie uruchamia testu. JSON eksportuje pełne dane, CSV jest zestawieniem. Eksport na dole okna dotyczy bieżącej sesji, przyciski na kartach — wybranej sesji lub serii. Pełny przebieg może mieć niepełny dziennik błędów: odczytaj licznik odrzuconych rekordów.
+- **Urządzenie** — PING, identyfikacja, stan sterowania DUT (nie pomiar napięcia), konfiguracja pracy z przycisku, trigger, ręczne LED i powrót do automatu. W trybie ręcznym LED nie traktuj ich jako wyniku. Do pojedynczych operacji wymagana jest aktywna sesja zasilania z timeoutem. Bezpieczna próba teraz wyłącznie w DEMO.
+
+## Architektura i weryfikacja
+
+Avalonia 11.3.24, CommunityToolkit.Mvvm 8.4.2, .NET 10. [Shell i model widoku](../application/src/App/App.cs) koordynują asynchroniczne akcje, anulowanie, połączenie i odświeżanie do 10 Hz. [Style](../application/src/App/App.axaml) są wspólne; widoki budowane są z natywnych kontrolek i własnych rendererów. Jedna bitmapa BGRA 256 × 256 na mapę, skalowanie nearest-neighbour. [Core](../application/src/Core/) odpowiada za transport, DTP, scenariusze i SQLite. Zestawy niestandardowe i prostokąty niewspierane natywnie przez FPGA są wykonywane jako kolejne przebiegi pod kontrolą PC; każdy ma osobny Run ID i wpis historii. Wyświetlany wynik dotyczy danego przebiegu, nie sumy całej kolejki. Takie serie wymagają połączenia do zlecania kolejnych etapów.
+
+Test regresyjny okna na Windows:
+
+```powershell
+& '.\application\publish\win-x64\DramTester.exe' --demo --verify-ui
+```
+
+Zapisuje PNG i `check.log` w podkatalogu `verification` obok EXE, z osobną bazą testową. Sprawdza działające okno i renderuje jego zawartość przez Avalonia RenderTargetBitmap; nie zmienia globalnego DPI ani ustawień Windows. Obejmuje rozłączenie i połączenie, test, pauzę, wznowienie, zatrzymanie, wybór zakresu, sukces, awarię PLL, wykrycie błędów, serie i historię. Czas CPU obejmuje generowanie obrazów i przyspieszone testy, nie jest pomiarem CPU programu w spoczynku. Fizyczne przejścia między monitorami DPI, działanie urządzeń wejściowych i rzeczywista transmisja wymagają odrębnej próby. W załącznikach była wyłącznie specyfikacja tekstowa, więc interfejs korzysta z jej palety i układu, bez porównania pikselowego z niedostępną makietą.
+
+### Próba Release z 26.12.2026
+
+Wynik: kod wyjścia 0. Uruchomiono samodzielny EXE win-x64 z obiema flagami. Sprawdzono cztery profile dla 162 i 189 MHz, sześć kart, ponowne połączenie, pauzę, wznowienie, przerwanie, wybór prostokąta 0123–0542 oraz PASS, FAIL i FAULT. W symulatorze zweryfikowano również PING, LED ręczne i automatyczne, zmianę triggera oraz zapis i odczyt A spod adresu 4132 w sesji ręcznej. Żadna operacja nie dotyczyła fizycznego urządzenia.
+
+Seria DEMO: 8 punktów retencji, 25 punktów Sample i 75 punktów Sample × tRCD (łącznie z powtórzeniami). W syntetycznym scenariuszu słabej retencji pierwsze błędy przypadły na 4 ms; w scenariuszu wolnego układu przy granicy próbkowania ostatni FAIL był dla żądanych 190 ns, pierwszy PASS dla 195 ns. Nie są to dane rzeczywistej pamięci.
+
+Utworzono 20 renderów. Rozmiary logiczne okna: 1280 × 800, 1440 × 900, 1920 × 1080 i 2560 × 1440. Skale renderowania: 1, 1,25, 1,5 i 2, w tym 3840 × 2160 pikseli z widoku Full HD. W kolejnych iteracjach poprawiono m.in. obcięte wartości pól, kontrast list połączenia, osie mapy 2D i ponowne podpinanie kontrolek po zmianie zestawu. Ostatnia próba: 11,67 s czasu ściennego, 9,34 s czasu procesora i 332 607 488 B szczytowego zestawu roboczego procesu, łącznie z generowaniem PNG i bazą testową.

@@ -1,0 +1,11 @@
+# Plan pierwszego uruchomienia — jeszcze niewykonany
+
+Wyłącznie po osobnej zgodzie na sprzęt. Każda niezgodność oznacza przerwanie próby przed następnym etapem. Zachować ślady i identyfikatory wg [kalibracji](CALIBRATION.md).
+
+1. Odłączona płytka: sprawdzić oznaczenia, kierunek J1, lutowanie, brak zwarć szyn, R11–14/R16 i orientację ZIF. Wyjąć DUT. Przygotować ograniczenie prądu, miernik oraz sondy o małej pojemności. Nie wprowadzać 5 V na wejścia FPGA.
+2. Zidentyfikować pojedynczy programator, łańcuch, IDCODE, układ rewizji C, sprawdzić sumę i raport 189 MHz. [Procedura SRAM](SAFE_PROGRAMMING.md); nie używać FLASH. Sprawdzić 27 MHz, LOCK, reset, brak niezamierzonego startu przy wciśniętym T2.
+3. Bez układu w ZIF obserwować K14, R11, T15, H16, H15 oraz zasilanie na pinie 9 względem 18 podczas konfiguracji, OFF i po STOP. Oczekiwane EN=0, /OE buforów=1, DQ zwolnione, VCC DUT po rozładowaniu bliskie masy; wykluczyć prąd wsteczny i impulsy. Nie opierać się na D1.
+4. Nadal bez DUT sprawdzić identyfikację HELLO i PING na wybranym porcie. Zmierzyć EN → stabilne 5 V → aktywacja U1/U2 → startup → co najmniej 8 RAS bez CAS. Zweryfikować watchdog w ręcznej sesji i wyłączenie U3 przed U1/U2 i EN. Odczyt pustej podstawki nie identyfikuje pamięci.
+5. Podczas powtarzanych zapisów i odczytów pojedynczego adresu sprawdzić A0…7, RAS/CAS/WE/OE, obie strony U3, DIR, /OE, czasy martwe, amplitudy, przeregulowania i czasy względem N7. Potwierdzić STOP podczas odczytu i zapisu. Sprawdzić brak aktywnego sterowania z dwóch stron. Powtórzyć 0000, FFFF i adresy z naprzemiennymi bitami.
+6. Wyłączyć, zmierzyć napięcie i dopiero wtedy włożyć znaną dobrą pamięć. Zacząć z marginesem 150 ns po sprawdzeniu jej karty. Sprawdzić VOH przy U3 (ważne [ryzyko VIH](HARDWARE.md)), potwierdzić okno DQ i zachowanie po zwolnieniu. Dopiero po pozytywnej weryfikacji rozszerzyć od zakresu do Classic i Standard z refresh, sprawdzić odstęp RAS również podczas PAUSE i po odłączeniu PC.
+7. Zweryfikować wyniki na znanym wadliwym układzie, powtarzalność mapy, DQ, rekordy i liczniki. Porównać V1 i V2 na archiwalnych śladach lub z symulacją V1, bez przywracania niebezpiecznego sterowania. Zmierzyć dokładny odstęp wiersza w retencji. Wykonać [kalibrację](CALIBRATION.md), dopiero później próby graniczne. Nie uznawać niepełnej sesji ani wyniku pozakatalogowego za certyfikację.

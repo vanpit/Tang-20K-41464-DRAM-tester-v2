@@ -1,0 +1,1 @@
+Pracuj lokalnie na main. V1 tylko do odczytu. Nie programuj, nie otwieraj COM, nie steruj sprzętem. Uruchamiaj aplikację tylko z --demo. Budowanie nie może wywoływać programatora. Wyniki weryfikuj symulacją, testami i raportami P&R; rozdziel je od pomiarów sprzętowych.
