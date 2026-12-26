@@ -8,16 +8,19 @@ public sealed partial class Tester : IAsyncDisposable
 {
     public static readonly string[] Scenarios=["Sprawna pamięć","Uszkodzony adres","DQ2 stuck-at-0","Uszkodzony wiersz",
         "Uszkodzona kolumna","Błędy sporadyczne","Alias adresu","Zbyt wolna pamięć","Słaba retencja","Masowe błędy",
-        "Utrata połączenia","Błąd CRC","Przepełnienie FIFO","Utrata PLL","Magistrala • stałe F","Magistrala • stałe 0","Magistrala • resztkowa"];
+        "Utrata połączenia","Błąd CRC","Przepełnienie FIFO","Utrata PLL","Magistrala • stałe F","Magistrala • stałe 0","Magistrala • resztkowa","Poprzednie dane • Sample < 90 ns"];
     public static readonly string[] Triggers=["OFF","EVERY_OPERATION","READ","WRITE","REFRESH","RAS_ASSERT","CAS_ASSERT",
         "DATA_SAMPLE","ERROR","FIRST_ERROR","MATCH_ADDRESS","MATCH_ROW","MATCH_COLUMN","TEST_START","PHASE_START"];
     public static string[] Ports() => SerialPort.GetPortNames().Order().ToArray();
     public bool Demo { get; }
     public bool Fast { get; set; }
+    internal double DemoSeconds { get; set; }=11;
     public bool Connected => client!=null;
     public Snapshot Status { get; private set; }=new();
     public TestConfig Config { get; private set; }=new();
     public int Scenario { get; set; }=5;
+    public long LastSessionId { get; private set; }
+    public bool Downloading { get; private set; }
     public HistoryStore History { get; }
     public string Firmware { get; private set; }="—";
     public string Build { get; private set; }="—";
@@ -28,7 +31,7 @@ public sealed partial class Tester : IAsyncDisposable
     public long Rx=>client?.Rx??0;
     public uint Capabilities { get; private set; }
     public byte LedMask { get; private set; }
-    public Session Current => new(started,Demo,Config,Status,Firmware,Build,MHz,"2.1.0",activeScenario);
+    public Session Current => new(started,Demo,Config,Status,Firmware,Build,MHz,"2.2.0",activeScenario);
     readonly DemoBoard? board;
     readonly ITransport? testLink;
     readonly SemaphoreSlim operations=new(1,1);
@@ -195,8 +198,9 @@ public sealed partial class Tester : IAsyncDisposable
         Config=c;
     }
     static bool Rectangle(TestConfig c)=>c.Column<0 && (c.MinColumn!=0||c.MaxColumn!=255);
-    public Task StartAsync(TestConfig config)=>Exclusive(async ()=>
+    public Task StartAsync(TestConfig config,CancellationToken cancel=default)=>Exclusive(async ()=>
     {
+        cancel.ThrowIfCancellationRequested();
         var c=Payload.Copy(config);
         if (Status.Active) throw new InvalidOperationException("Test jest aktywny");
         Payload.Validate(c);
@@ -216,7 +220,7 @@ public sealed partial class Tester : IAsyncDisposable
                 return;
             }
         }
-        await StartOne(c);
+        await StartOne(c,cancel:cancel);
     });
     async Task StartBatchPart()
     {
@@ -234,16 +238,17 @@ public sealed partial class Tester : IAsyncDisposable
         await StartOne(c with { Algorithms=[c.Algorithms[algorithmIndex]],Column=col,Start=first,End=last,
             Continuous=false,Runs=1,Suite="CUSTOM",ErrorLimit=remaining },false);
     }
-    async Task StartOne(TestConfig c,bool pollImmediately=true)
+    async Task StartOne(TestConfig c,bool pollImmediately=true,CancellationToken cancel=default)
     {
         await Apply(c);
         if(board!=null)
         {
             if ((uint)Scenario>=Scenarios.Length) throw new ArgumentOutOfRangeException(nameof(Scenario));
-            board.Scenario=Scenario;board.Fast=sweeping || Fast;
+            board.DemoSeconds=DemoSeconds;board.Scenario=Scenario;board.Fast=sweeping || Fast;
         }
         activeScenario=Demo?Scenario:-1;
         started=DateTimeOffset.Now;
+        cancel.ThrowIfCancellationRequested();
         pending=ReadUInt32LittleEndian(await Ask(START_TEST,null,4));
         total=Operations(c);
         bitmapBlock=0;
@@ -307,7 +312,8 @@ public sealed partial class Tester : IAsyncDisposable
             }
             if(started!=default) s.Seconds=(DateTimeOffset.Now-started).TotalSeconds;
             if(total>0) s.Progress=Math.Clamp(100*((double)s.Reads+s.Writes)/total,0,100);
-            await ReadDetails(s,terminal);
+            Downloading=terminal && s.Errors>0;
+            try { await ReadDetails(s,terminal); } finally { Downloading=false; }
         }
         if(!terminal && (s.Active || board==null) || terminal && (id!=Status.RunId || save || s.State!=Status.State))
         {
@@ -326,7 +332,7 @@ public sealed partial class Tester : IAsyncDisposable
         Status=s;
         if(save)
         {
-            await History.SaveAsync(Current);
+            LastSessionId=await History.SaveAsync(Current);
             pending=null;
             if (batch is {} b && s.State is DeviceState.Pass or DeviceState.Fail)
             {

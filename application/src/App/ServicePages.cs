@@ -13,7 +13,7 @@ internal sealed partial class Shell
     Control HistoryPage()
     {
         resources.Add(historical);
-        var title = Col("Auto,*,184,152,96", T(Device.Demo ? "Historia  /  DEMO" : "Historia pomiarów", 19, Ink, true), query, sort, filter, Btn("Szukaj", () => Run(LoadHistory), Mint));
+        var title = Col("Auto,*,184,152,96,164", T(Device.Demo ? "Historia  /  DEMO" : "Historia pomiarów", 19, Ink, true), query, sort, filter, Btn("Szukaj", () => Run(LoadHistory), Mint), Btn("Raporty asystenta", OpenReports));
         sort.SelectionChanged += (_, _) => Run(LoadHistory); filter.SelectionChanged += (_, _) => Run(LoadHistory);
         query.KeyDown += (_, e) => { if (e.Key == Key.Enter) Run(LoadHistory); };
         history.SelectionChanged += (_, _) =>
@@ -62,7 +62,12 @@ internal sealed partial class Shell
         $"DQ0–3: {string.Join(" / ", s.Dq)}   •   {selected.Firmware}   •   {selected.Build}\n{c.Comment}";
         details.Foreground = s.State == DeviceState.Fail ? Red : Ink;
         historical.Update(s, c.Algorithms.Contains("Retention"));
-        if (baseline is Session b) comparison.Text = $"Względem {b.Config.Marking} ({b.Started.LocalDateTime:g}):  Δ błędów {s.Errors - b.Result.Errors:+#;-#;0},  Δ adresów {s.Unique - b.Result.Unique:+#;-#;0},  Δ czasu {s.Seconds - b.Result.Seconds:+0.00;-0.00;0} s";
+        if (baseline is Session b)
+        {
+            var differences=DiagnosticEngine.Differences(b,selected);
+            comparison.Foreground=differences.Length>0?Amber:Mint;
+            comparison.Text=(differences.Length>0?"Nieporównywalne: "+string.Join(", ",differences)+"\n":"")+$"Względem {b.Config.Marking} ({b.Started.LocalDateTime:g}):  Δ błędów {s.Errors - b.Result.Errors:+#;-#;0},  Δ adresów {s.Unique - b.Result.Unique:+#;-#;0},  Δ czasu {s.Seconds - b.Result.Seconds:+0.00;-0.00;0} s";
+        }
     }
 
     readonly ComboBox trigger = Pick(Tester.Triggers, 7);

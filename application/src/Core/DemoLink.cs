@@ -18,6 +18,7 @@ internal sealed class DemoBoard
     public Snapshot Status=>run?.State??idle;
     public TestConfig? Custom { get; set; }
     public bool Fast { get; set; }
+    public double DemoSeconds {get;set;}=11;
     public int Scenario { get; set; }=5;
     public byte LedMask { get; private set; }
     public bool Disconnect,Corrupt;
@@ -125,7 +126,7 @@ internal sealed class DemoBoard
             case START_TEST:
                 Check();
                 runConfig=[..rawConfig];runTiming=[..timing];
-                run=new Simulation(Custom??config,Scenario,++id,Fast);
+                run=new Simulation(Custom??config,Scenario,++id,Fast,DemoSeconds);
                 lastSequence=r.Sequence;expiry=0;
                 Corrupt=Scenario==11;Disconnect=Scenario==10;
                 return BitConverter.GetBytes(id);

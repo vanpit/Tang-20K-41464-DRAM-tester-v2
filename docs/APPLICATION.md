@@ -1,5 +1,13 @@
 # 41464 DRAM Tester v2 • Windows x64
 
+## 2.2.0 • Diagnostic Assistant & Interactive Help
+
+Nawigacja: ASYSTENT → TEST → TIMINGI → RETENCJA → CHARAKTERYSTYKA → HISTORIA → URZĄDZENIE. Pierwsze otwarcie lub migracja ustawień bez pola Tab prowadzi do asystenta. Potem przywracana jest ostatnia karta. Kafelki układają się w trzy lub dwie kolumny. Przy mniejszym oknie przewijaj zawartość.
+
+[Procedury i ograniczenia](DIAGNOSTIC_ASSISTANT.md) · [etykiety wyniku](DIAGNOSTIC_RULES.md) · [podręcznik F1](CONTEXT_HELP.md) · [odczyt wykresów](INTERPRETING_RESULTS.md). W TEST pod profilem sprawdź rzeczywisty moment próbki planu. W TIMINGACH wybierz nazwę lub wymiar. W HISTORII użyj „Raporty asystenta” do odtworzenia serii. Dolny eksport nadal dotyczy pojedynczej sesji; wewnątrz raportu wybierz Zapisz raport. Zrzuty, w tym 35 natywnych ujęć macierzy DPI, powstają w verification przy EXE. Indeksy audytu 0–5 zachowują poprzednie znaczenie; 6 oznacza asystenta.
+
+## Poprzednie wydania
+
 **2.1.0** — [aktualne ćwiczenia i ilustracje](Instrukcja.html), [wyniki bieżące](V2_1_REGRESSION.md). Timingi: plan wielocyklowy i osobno cyfrowy monitor lub Model, analizator 16×4, opcja zbocza. Charakterystyka: podgląd planu, efektywne osie, osobne granice Y i powtórzenia. Urządzenie: rzeczywisty stan po synchronizacji LOCK, utraty, kontrola DUT i capabilities. Po drops kolor różowy ≥1 oznacza nieznaną powtarzalność. W DEMO nie korzystaj z czasu animacji jako benchmarku.
 
 ## Poniżej historia i podstawy obsługi 2.0

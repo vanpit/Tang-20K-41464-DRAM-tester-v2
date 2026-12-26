@@ -50,7 +50,7 @@ internal sealed partial class Shell
                     SetProfile(timing);
                 }
             SetConfig(new());
-            await Capture("01-ready");
+            OpenPage(0); await Capture("01-ready");
             if (!vm.Connected) throw new Exception("DEMO nie połączono: " + vm.Notice);
             await Toggle(); await Capture("02-offline");
             VerifyPortSelection();
@@ -129,6 +129,45 @@ internal sealed partial class Shell
             analyzerControl.IsChecked=false;
             OpenPage(4); await Task.Delay(250); history.SelectedIndex = 0;
             await Capture("history-1.5x", 1.5);
+            Device.Fast=false;OpenPage(6);Home();await Capture("assistant");
+            async Task<DiagnosticReport> Exercise(Procedure type,int scenarioId,string name,int mode=0)
+            {
+                scenario.SelectedIndex=scenarioId;
+                chipId.Text="DRAM-"+(scenarioId+1).ToString("000");
+                Configure(type,new(type,Identity(),Device.MHz,Device.Ddr,Mode:mode,Passes:type==Procedure.Damage?2:1,MaxMs:8));
+                if(type==Procedure.Full)await Capture("configuration");
+                var old=currentReport;
+                Launch();
+                if(type==Procedure.Full){await Task.Delay(1150);await Capture("diagnosis");}
+                await assistantTask!;
+                if(currentReport==null||old==currentReport||!currentReport.Complete)throw new Exception(type+" • "+vm.Notice);
+                await Capture(name);
+                return currentReport;
+            }
+            await Exercise(Procedure.Full,0,"healthy");
+            Device.Fast=true;await Exercise(Procedure.Quick,0,"quick");
+            await Exercise(Procedure.Damage,1,"damage");
+            await Exercise(Procedure.Retention,8,"retention-report",2);
+            await Exercise(Procedure.Burn,0,"burn");
+            var good=await Exercise(Procedure.Speed,0,"speed-good",1);
+            var slow=await Exercise(Procedure.Speed,7,"speed",1);
+            await Exercise(Procedure.Speed,7,"speed-2d",2);
+            var restored=await Device.History.Report(slow.Id);
+            if(!restored.Data.Select(d=>d.SessionId).SequenceEqual(slow.Data.Select(d=>d.SessionId)))throw new Exception("Powiązania Run ID");
+            foreach(string format in new[]{"html","csv","json"})
+                await DiagnosticReportExporter.Save(Path.Combine(CaptureFolder,"diagnostic-demo."+format),restored);
+            Log("SQLite and three report exports OK");
+            assistantBody.Child=Comparison([good,slow]);await Capture("comparison");
+            OpenReports();while(vm.Busy)await Task.Delay(20);await Capture("reports");Home();Education();for(int k=0;k<7;k++)lessonNext!();
+            await Capture("lesson");
+            lessonMode!.SelectedIndex=1;lessonNext!();await Capture("lesson-write");
+            lessonMode.SelectedIndex=2;lessonNext!();await Capture("lesson-refresh");
+            Home();ShowHelp("Start",true);await Capture("manual");CloseHelp();
+            OpenPage(0);ShowHelp("Sample");await Capture("profile-budget");CloseHelp();
+            OpenPage(1);SetProfile(TimingProfile.Create(80,Device.MHz));
+            ShowHelp("Sample");await Task.Delay(150);timingLines["Sample"].BringIntoView();await Capture("help-sample");
+            ShowHelp("tRCD");timingLines["tRCD"].BringIntoView();await Capture("help-trcd");
+            CloseHelp();Highlight("tRCD");await Capture("highlight");Highlight(null);
             if (audit) await AuditMatrix(Log);
             Log($"OK {wall.Elapsed.TotalSeconds:F2}s CPU {(proc.TotalProcessorTime - cpu).TotalSeconds:F2}s peak {proc.PeakWorkingSet64}");
         }

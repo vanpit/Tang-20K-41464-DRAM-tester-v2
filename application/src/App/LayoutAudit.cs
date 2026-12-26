@@ -11,6 +11,13 @@ internal sealed partial class Shell
     void CheckLayout(string name, Action<string> log)
     {
         var before = assertions;
+        Require(navigation.All(x=>Box(x).Right<=Box(host).Right),"navigation bounds");
+        if(tab==6 && assistantBody.Child==homeView)
+        {
+            Require(tiles.Select(c=>Box(c).Width).Distinct().Count()==1,"tile widths");
+            Require(tiles.Select(c=>Box(c).Height).Distinct().Count()==1,"tile heights");
+            Require(tileActions.Select((c,i)=>Box(c).Y-Box(tiles[i]).Y).Distinct().Count()==1,"tile CTA baselines");
+        }
         if(presenceMode.IsEffectivelyVisible && presenceMode.Bounds.Width>0)
             Require(Box(presenceMode).Height==Box(suite).Height,"DUT selector height");
         void Require(bool ok, string error)
@@ -36,6 +43,12 @@ internal sealed partial class Shell
             Require(label.X == field.X && label.Right == field.Right && field.Y - label.Bottom == 4 * RenderScaling,
                 $"label {label} vs {field}");
         }
+        if(tab==6)
+            foreach(var c in assistantBody.GetVisualDescendants().OfType<Control>().Where(c=>Input(c) && c.IsEffectivelyVisible))
+                Require(!string.IsNullOrWhiteSpace(HelpService.Get(ContextFor(c)).Short),"missing help "+c);
+        if(tab==1)
+            foreach(var pair in timingFields)
+                Require(ContextFor(pair.Value.value)==pair.Key,"timing help "+pair.Key);
         var grids = this.GetVisualDescendants().OfType<Grid>()
             .Where(g => g.IsEffectivelyVisible && g.Bounds.Width > 0 && g.Classes.Contains("columns")).ToArray();
         Require(Box(status).Bottom <= Math.Round(ClientSize.Height * RenderScaling), "footer clipped");
@@ -163,6 +176,18 @@ internal sealed partial class Shell
                 string name = $"native-{w}x{h}-{dpi}dpi-{i}";
                 CheckLayout(name,log);
                 WindowCapture.Save(this, Path.Combine(CaptureFolder, name + ".png"));
+                if(i==6 && currentReport is {} example)
+                {
+                    Configure(Procedure.Retention);await Task.Delay(100);CheckLayout(name+"-plan",log);
+                    ShowReport(example);await Task.Delay(100);CheckLayout(name+"-report",log);
+                    Education();await Task.Delay(100);CheckLayout(name+"-lesson",log);
+                    Home();ShowHelp("Start",true);await Task.Delay(100);CheckLayout(name+"-manual",log);
+                    CloseHelp();
+                }
+                if(i==1)
+                {
+                    ShowHelp("Sample");await Task.Delay(120);CheckLayout(name+"-help",log);CloseHelp();
+                }
                 if (i == 0)
                 {
                     // Stress the layout with long counters, without running another test

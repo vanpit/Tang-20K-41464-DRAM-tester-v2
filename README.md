@@ -1,4 +1,6 @@
-# 41464 DRAM Tester v2.1.0
+# 41464 DRAM Tester • aplikacja 2.2.0 / firmware 2.1.0
+
+**Diagnostic Assistant & Interactive Help** — sześć lokalnych procedur, objaśnienia F1, lekcja DRAM i porównanie raportów. Start w DEMO: [ilustrowana instrukcja](docs/Instrukcja.html#asystent). [Asystent](docs/DIAGNOSTIC_ASSISTANT.md) · [reguły](docs/DIAGNOSTIC_RULES.md) · [pomoc](docs/CONTEXT_HELP.md) · [interpretacja](docs/INTERPRETING_RESULTS.md). Nie zmieniono RTL ani DTP. Wersja sprawdzona offline, bez pomiarów sprzętowych.
 
 **Stan offline:** [poprawki audytu V2.0.1](docs/V2_0_1_AUDIT_FIXES.md) → [potok i analizator DQ](docs/V2_1_ARCHITECTURE.md). W symulacji autonomicznego Classic przy 189 MHz czas spadł z 851,313 do 519,371 ms. [Benchmark czterech klas](docs/V2_1_BENCHMARKS.md) · [regresja](docs/V2_1_REGRESSION.md) · [raporty P&R](docs/V2_1_TIMING_OPTIMIZATION.md) · [dokładność](docs/MEASUREMENT_ACCURACY.md).
 
@@ -20,7 +22,7 @@ python tools/test.py
 python fpga20kprimer/scripts/experiment.py lokalna-proba 189
 ```
 
-Wymagania do budowy: .NET 10 SDK, Python 3.10+, OSS CAD Suite z Icarus, Gowin Education. Aplikacja self-contained nie wymaga SDK. W DEMO wybierz scenariusz i START. Bez tej flagi aplikacja nie otwiera automatycznie COM. VS Code: [zadania](.vscode/tasks.json) nie uruchamiają programatora. Kompilacja nie zmienia sprzętu. Pliki binarne i wydruki robocze pozostają lokalne poza Git.
+Wymagania do budowy: .NET 10 SDK, Python 3.10+, OSS CAD Suite z Icarus, Gowin Education. Aplikacja self-contained nie wymaga SDK. W DEMO wybierz kafelek, scenariusz i ROZPOCZNIJ DIAGNOSTYKĘ albo przejdź do TEST → START. Bez tej flagi aplikacja nie otwiera automatycznie COM. VS Code: [zadania](.vscode/tasks.json) nie uruchamiają programatora. Kompilacja nie zmienia sprzętu. Pliki binarne i wydruki robocze pozostają lokalne poza Git.
 
 ## Dokumentacja
 

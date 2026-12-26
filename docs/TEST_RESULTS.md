@@ -1,5 +1,15 @@
 # Weryfikacja offline — 26.12.2026
 
+## Aplikacja 2.2.0 / firmware 2.1.0
+
+- Release .NET 10 x64: **93/93**. [Próby asystenta](../application/tests/AssistantTests.cs): plany 162/189/216/243 z DDR i bez, sekwencje, pauza i STOP podczas pracy, anulowanie między etapami, rozłączenie, PLL, kompletność, DQ i rozkłady, alias, retencja, granice i niemonotoniczność, 65 280 × 4, obliczenia profilu, treści i odnośniki, eksport, odczyt SQLite, transport testowy DTP bez kanału bocznego.
+- Samodzielna publikacja Windows: `dotnet publish application/src/App/App.csproj -c Release -r win-x64 --self-contained true -o application/publish/win-x64`. Próba `DramTester.exe --demo --verify-ui --audit-layout` zakończona kodem 0: **19 447 kontroli, 0 błędów**, 59,92 s z generowaniem zrzutów. 100/125/150/200%, pięć kombinacji rozmiaru i skali, siedem kart, także plan, raport, pomoc i lekcja. WM_DPICHANGED tylko dla okna weryfikacji. Nie sprawdzano fizycznego przenoszenia między monitorami. Liczba sprawdzeń zależy od danych na liście.
+- DEMO: wszystkie sześć procedur, w tym dogęszczanie i Sample × tRCD, zrzuty, odtworzenie i eksport raportu. [Instrukcja](Instrukcja.html#asystent) zawiera 17 nowych ujęć. Nie wykonano wielogodzinnej próby obciążeniowej.
+- Icarus: `python tools/test.py --rtl-only` PASS, m.in. 38 przypadków kontrolera, 10 849 próbek, macierz retencji, opróżnianie potoku, PLL, UART. Nie uruchamiano programatora. Odczytano [istniejące raporty P&R](../fpga20kprimer/reports/release/) bez ponownej syntezy: WNS setup/hold 189 MHz +0,241/+0,199 ns, 216 +0,134/+0,318, 243 +0,161/+0,079; 270 −0,254/+0,206, trzy naruszenia setup. Wewnętrzna STA nie kwalifikuje podstawki.
+- **Brak pomiarów fizycznych**. Nie otwierano COM, nie zasilano DUT, nie programowano FPGA.
+
+## Wcześniejsza weryfikacja
+
 **Aktualizacja:** [Regresja 2.1](V2_1_REGRESSION.md) i [wyniki A](V2_0_1_AUDIT_FIXES.md). Testy X/Z nie wymuszają już STOP; istnieje kontrola odpowiedzi DUT i cyfrowe próbkowanie DDR.
 
 ## Archiwum 2.0 — poniższe wyniki i ograniczenia dotyczą tylko starej rewizji

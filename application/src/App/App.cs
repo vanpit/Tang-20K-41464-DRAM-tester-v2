@@ -35,7 +35,7 @@ public sealed partial class App : Application
     }
 }
 
-internal sealed record Preferences(int X, int Y, double Width, double Height, TestConfig Config, int Scenario, string? Port = null);
+internal sealed record Preferences(int X, int Y, double Width, double Height, TestConfig Config, int Scenario, string? Port = null, int Tab = 6);
 internal sealed partial class BenchViewModel : ObservableObject
 {
     public Tester Device { get; }
@@ -101,8 +101,8 @@ internal sealed partial class Shell : Window
         this.verify = verify;
         if (verify && Environment.GetCommandLineArgs().Contains("--audit-layout"))
             SystemDecorations = SystemDecorations.None;
-        vm = new(demo, verify ? CaptureFolder : null); DataContext = vm;
-        Title = "41464 DRAM Tester v2" + (demo ? "   •   DEMO" : "");
+        resources.Add(reportMap);vm = new(demo, verify ? CaptureFolder : null); DataContext = vm;
+        Title = "41464 DRAM Tester v2.2.0" + (demo ? "   •   DEMO" : "");
         using (var icon = AssetLoader.Open(new Uri("avares://DramTester/Assets/DramTester.ico")))
             Icon = new WindowIcon(icon);
         Width = 1440; Height = 900; MinWidth = 720; MinHeight = 500;
@@ -123,22 +123,27 @@ internal sealed partial class Shell : Window
             var b = Btn(name, () => OpenPage(idx)); b.Classes.Add("nav");
             nav.Children.Add(b); navigation.Add(b);
         }
-        pages = [TestPage(), TimingPage(), SweepPage(true), SweepPage(false), HistoryPage(), DevicePage()];
+        var assistant=Btn("ASYSTENT",()=>OpenPage(6)); assistant.Classes.Add("nav");
+        navigation.Add(assistant);nav.Children.Insert(0,assistant);
+        pages = [TestPage(), TimingPage(), SweepPage(true), SweepPage(false), HistoryPage(), DevicePage(), AssistantPage()];
+        var menu=Col("*,136",nav,Btn("Pomoc   F1",()=>ShowHelp(tab==1?wave.Highlight??"Sygnały":DefaultHelp)));
+        var surface=new Grid { Children={host,helpDock} };
+        InitHelp();lessonTimer.Tick+=(_,_)=>lessonNext?.Invoke();
         var footer = Col("648,*,160", status, notice, Btn("Eksportuj wyniki ↗", () => Run(() => Export(Device.Current))));
-        var frame = Row("Auto,Auto,*,Auto", Header(), nav, host, footer);
+        var frame = Row("Auto,Auto,*,Auto", Header(), menu, surface, footer);
         frame.Margin = new(16, 12); frame.MaxWidth = 1848; frame.MaxHeight = 1200;
         frame.MinWidth = 1192; frame.MinHeight = 672;
         Content = new ScrollViewer { Background = Black, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = frame };
         // Give the dashboard a finite viewport, including when a small monitor needs scrolling.
         SizeChanged += (_, e) => { frame.Width = Math.Max(1192, e.NewSize.Width - 32); frame.Height = Math.Max(672, e.NewSize.Height - 24); };
-        OpenPage(0); SetConfig(new TestConfig()); LoadSettings();
+        OpenPage(6); SetConfig(new TestConfig()); LoadSettings();
         port.SelectionChanged += (_, _) =>
         {
             if (port.SelectedItem is string id) preferredPort = id;
         };
         RefreshPorts();
         vm.Changed += Refresh;
-        timer.Tick += (_, _) => vm.PollCommand.Execute(null);
+        timer.Tick += (_, _) => { if(tab!=6||lessonMode==null) vm.PollCommand.Execute(null); };
         Opened += async (_, _) =>
         {
             if (demo) await vm.Run(Toggle);
@@ -161,7 +166,7 @@ internal sealed partial class Shell : Window
                 Width = Math.Min(p.Width, screen.WorkingArea.Width / screen.Scaling);
                 Height = Math.Min(p.Height, screen.WorkingArea.Height / screen.Scaling);
             }
-            SetConfig(p.Config); scenario.SelectedIndex = p.Scenario;
+            SetConfig(p.Config); scenario.SelectedIndex = p.Scenario; OpenPage(p.Tab is >=0 and <=6?p.Tab:6);
         }
         catch (Exception e) { vm.Say("Ustawienia: " + e.Message, true); }
     }
@@ -175,27 +180,27 @@ internal sealed partial class Shell : Window
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
                 var p = new Preferences(Position.X, Position.Y, Width, Height, ReadConfig(), scenario.SelectedIndex,
-                    Device.Demo ? null : preferredPort);
+                    Device.Demo ? null : preferredPort,tab);
                 await File.WriteAllTextAsync(settings, JsonSerializer.Serialize(p, Json));
             }
         }
         catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
         finally
         {
-            try { await Device.DisposeAsync(); }
+            try { if(assistantTask!=null)await assistantTask; await Device.DisposeAsync(); }
             finally { foreach (var d in resources) d.Dispose(); Dispatcher.UIThread.Post(Close); }
         }
     }
     void OpenPage(int index)
     {
-        tab = index;
+        CloseHelp(); lessonTimer.Stop(); tab = index;
         host.Content = pages[index];
         for (int i = 0; i < navigation.Count; i++)
         {
             navigation[i].BorderBrush = i == index ? Mint : Brushes.Transparent;
             navigation[i].Foreground = i == index ? Mint : Muted;
         }
-        if (index == 4) Run(LoadHistory);
+        if (index == 4 && vm.Sweep==null) Run(LoadHistory);
         Refresh();
     }
     Control Header()
@@ -209,7 +214,7 @@ internal sealed partial class Shell : Window
             Height = 36,
             VerticalAlignment = V.Center
         };
-        var brand = Line(8, chip, T("41464", 23, Ink, true, true), T("/", 20, Muted), T("DRAM Tester", 20, Ink, true), Card(T("v2", 12, Mint, true), 4, Elevated));
+        var brand = Line(8, chip, T("41464", 23, Ink, true, true), T("/", 20, Muted), T("DRAM Tester", 20, Ink, true), Card(T("v2.2.0", 12, Mint, true), 4, Elevated));
         var badge = Card(T("DEMO", 13, Lilac, true), 8, Elevated); badge.IsVisible = Device.Demo;
         var reload = Btn("↻", RefreshPorts);
         reload.Classes.Add("icon"); reload.FontSize = 18;
@@ -237,6 +242,7 @@ internal sealed partial class Shell : Window
             if (port.SelectedItem is not string id) throw new InvalidOperationException("Wybierz port.");
             await Device.ConnectAsync(id, int.Parse((string)baud.SelectedItem!));
             if (profile.MHz != Device.MHz) SetProfile(TimingProfile.Create(profile.Speed, Device.MHz));
+            UpdateExplanation();preview?.Invoke();
         }
     }
     void Run(Func<Task> f, string? message = null) => _ = vm.Run(f, message);
@@ -256,6 +262,8 @@ internal sealed partial class Shell : Window
             sweep.stop.IsEnabled = vm.Sweep != null;
             sweep.form.IsEnabled = vm.Sweep == null;
         }
+        pages[5].IsEnabled=pages[1].IsEnabled=vm.Sweep==null;
+        UpdateAssistant();
         UpdateTest(s);
         UpdateDevice();RefreshMonitor(s);UpdateUnits();
     }

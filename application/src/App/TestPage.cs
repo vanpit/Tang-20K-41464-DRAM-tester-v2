@@ -71,6 +71,8 @@ internal sealed partial class Shell
         var identity = Stack(8, Pair("Producent", manufacturer), Pair("Date code", code), Pair("Identyfikator", identifier), Pair("Komentarz", comment));
         options.Children.Add(Pair("OZNACZENIE PAMIĘCI", marking));
         options.Children.Add(Pair("PROFIL  /  ns", speeds));
+        options.Children.Add(sampleInfo);
+        options.Children.Add(Btn("Dlaczego te wartości się różnią?",()=>ShowHelp("Sample")));
         options.Children.Add(Pair("ZESTAW TESTÓW", suite));
         var list = Scroll(algorithms); list.Height = 92;
         minCol.ShowButtonSpinner = maxCol.ShowButtonSpinner = retMs.ShowButtonSpinner = pattern.ShowButtonSpinner = false;
@@ -98,7 +100,7 @@ internal sealed partial class Shell
         var mapBar = Col("*,104,144,64", T("Mapa  256 × 256", 16, Ink, true), filters, kind, Btn("1:1", liveMap.Reset));
         var legend = Line(12, T("■  Brak", 12, Muted), T("■  OK", 12, Brush.Parse("#27A79B")), T("■  Teraz", 12, Mint), T("■  Błąd", 12, Amber), T("■  Powtórny", 12, Red), T("■  Retencja", 12, Lilac), T("■  ≥1", 12, Brush.Parse("#FF91C4")));
         legend.HorizontalAlignment = H.Center; hover.HorizontalAlignment = H.Center;
-        var map = Card(Row("Auto,*,Auto,Auto", mapBar, liveMap, legend, hover), 16);
+        var map = Card(Row("Auto,*,Auto,Auto,Auto", mapBar, liveMap, legend, hover,Btn("Jak czytać ten wykres?",()=>ShowHelp("Mapa"))), 16);
         errorInfo.TextTrimming = TextTrimming.CharacterEllipsis;
         var right = Stack(8, T("Diagnostyka", 18, Ink, true), Divider(), Col("*,112", Label("PIERWSZY BŁĄD"), Right(firstError)),
             rowCol);
@@ -116,6 +118,7 @@ internal sealed partial class Shell
             bars[i].MinWidth = 0;
             right.Children.Add(Col("32,*,112", T("DQ" + i, 13, Muted, true, true), bars[i], dq[i]));
         }
+        right.Children.Add(Btn("Jak czytać ten wykres?",()=>ShowHelp("DQ")));
         right.Children.Add(Divider());
         string[] labels = ["Błędne odczyty", "Uszkodzone bity", "Unikalne adresy", "Utracone rekordy", "Odczyty", "Zapisy"];
         for (int i = 0; i < 6; i++) right.Children.Add(Col("120,*", T(labels[i], 14, Muted), Right(totals[i])));

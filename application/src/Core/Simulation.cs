@@ -78,7 +78,7 @@ internal sealed class Simulation
     long steps;
     double previous;
     public Snapshot State { get; }
-    public Simulation(TestConfig c,int scenario,uint id,bool fast)
+    public Simulation(TestConfig c,int scenario,uint id,bool fast,double demoSeconds=11)
     {
         config=c; this.scenario=scenario;
         addresses=Enumerable.Range(0,65536).Where(a=>c.Column>=0 ?
@@ -95,7 +95,7 @@ internal sealed class Simulation
         }
         plan=Plan(c).ToArray();
         perPass=plan.Sum(p=>(long)(p.Length==0?addresses.Length:p.Length)*p.Operations);
-        rate=fast?double.PositiveInfinity:Math.Clamp(perPass/11.0,12,750000);
+        rate=fast?double.PositiveInfinity:Math.Clamp(perPass/demoSeconds,12,demoSeconds<11?5000000:750000);
         var s=c.Timing.Schedule();
         sample=s[2];
         double instant=sample+s[7]*.5;
@@ -193,6 +193,12 @@ internal sealed class Simulation
     public int LastExpected,LastActual,LastRead;
     int Inject(int value,int address,int algo)
     {
+        if(scenario==17)
+        {
+            if(algo is 5 or 6 && config.Timing.SampleNs<90 && address>0)
+                return memory[address-1];
+            return value;
+        }
         if(scenario>=14)return scenario==14?15:scenario==15?0:residue;
         int key=unchecked((address*1103515245+config.Seed*13)&int.MaxValue);
         int delta=scenario switch

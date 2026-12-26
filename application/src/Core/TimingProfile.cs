@@ -42,14 +42,17 @@ public record TimingProfile
     public int Ticks(double ns, bool maximum = false) => checked((int)(maximum ?
         Math.Floor(ns*MHz/1000 + 1e-9) : Math.Ceiling(ns*MHz/1000 - 1e-9)));
     int T(string key) => Ticks(Values[key]);
-    int MinimumSample()
+    public SampleBudget Budget()
     {
         int index = Array.IndexOf(Speeds,Speed);
         int transit = Math.Max(Ticks(42),Ticks(FpgaOutputNs+BufferNs+ReturnNs+SetupNs));
-        return transit + Math.Max(Math.Max(T("tRAC"),Ticks(Speed)),
-            Math.Max(T("tRCD") + Math.Max(T("tOE"),Math.Max(T("tCAC"),Ticks(new[] {40,50,60,80}[index]))),
-                T("tRAH") + Math.Max(T("tAA"),Ticks(new[] {55,65,75,95}[index]))));
+        return new(Math.Max(T("tRAC"),Ticks(Speed)),
+            T("tRCD")+Math.Max(T("tCAC"),Ticks(new[] {40,50,60,80}[index])),
+            T("tRAH")+Math.Max(T("tAA"),Ticks(new[] {55,65,75,95}[index])),
+            T("tRCD")+T("tOE"),transit);
     }
+    public int MinimumSample() => Budget().Minimum;
+    public double SampleNs => (T("Sample")+(Falling?.5:0))*1000/MHz;
     public byte[] Schedule()
     {
         int col = T("tRAH"), cas = T("tRCD"), sample = T("Sample");

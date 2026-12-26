@@ -1,4 +1,8 @@
-# Status V2.1.0 — tylko offline
+# Status • aplikacja 2.2.0, firmware 2.1.0 — tylko offline
+
+Wdrożono [asystenta](DIAGNOSTIC_ASSISTANT.md), lokalną interpretację, trzy formaty eksportu, porównania, [pomoc](CONTEXT_HELP.md), interaktywny diagram i lekcję. Windows x64 self-contained; [weryfikacja](TEST_RESULTS.md). Nie zmieniono zawartości FPGA, poleceń DTP ani profili katalogowych. Brak kwalifikacji elektrycznej. Dalsze rozszerzenia wymagałyby np. rejestracji wielu śladów z adresem i czasem, pełniejszych danych o każdej przerwie RAS, autonomicznej kolejki z limitem czasu oraz sprzętowych czujników temperatury i napięcia. Oscyloskopowa kalibracja toru pozostaje osobną czynnością.
+
+## Status V2.1.0 — tylko offline
 
 - Baza ebcbaea, regresja przed zmianami i odtwarzalna V2.0.1 (5816ea7): [dziennik A](V2_0_1_AUDIT_FIXES.md).
 - B: kolejka, oddzielne wydanie i rozliczenie, harmonogram RAS w PHY, IDDR, analizator 16×4, DTP 1.2, aplikacja 2.1.0. Po korekcie nasycania licznika bitów i rozszerzeniu monitora do 52 B ponowiono P&R. Macierze release i release-r2: 189/216/243 dodatnie, 270 odrzucone. Zakończono: [architektura](V2_1_ARCHITECTURE.md), [STA](V2_1_TIMING_OPTIMIZATION.md), [24 porównania](V2_1_BENCHMARKS.md), [regresja i ograniczenia](V2_1_REGRESSION.md). 72/72 .NET, 11914 kontroli DEMO, pełne testy Verilatora. Następny etap badawczy: [kwalifikacja toru](MEASUREMENT_ACCURACY.md), nie została wykonana.

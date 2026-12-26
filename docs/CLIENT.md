@@ -1,5 +1,15 @@
 # Warstwa sterująca .NET 10
 
+## Klient 2.2.0, firmware bez zmian
+
+[Plan](../application/src/Core/DiagnosticProcedure.cs) tworzy pojedyncze TestConfig z TimingProfile i waliduje je przez Payload. [Runner](../application/src/Core/DiagnosticRunner.cs) korzysta z istniejącego Tester i kontroli sesji. Token anulowania jest sprawdzany również między VALIDATE i START. Serię blokuje wspólny stan z przemiataniem. UI otrzymuje podsumowanie ostatnich etapów, a nie współdzieloną mutowalną listę. Limit czasu jest realizowany przez PC, nie watchdog FPGA.
+
+Bez migracji istniejących wierszy: dodatkowe tabele reports (nagłówek, mapa OR, trafienia i ustalenia) i report_parts (kolejne porcje obserwacji w transakcji z nagłówkiem). Identyfikator serii GUID; obserwacja ma numer sesji SQLite oraz odrębny Run ID. Brak zapisanego końca oznacza ostatni niepełny zapis. Podczas awarii łączności etap bez sesji końcowej może mieć SessionId 0. Niepełna mapa nie potwierdza braku błędów. Nagłe zabicie procesu może pozostawić nowsze pojedyncze sesje poza ostatnim zapisem serii. Nie ma automatycznego wznowienia.
+
+Eksport [raportu](../application/src/Core/DiagnosticReportExporter.cs) nie wymaga sieci. [Reguły](DIAGNOSTIC_RULES.md) nie korzystają z numeru scenariusza DEMO. Nowy scenariusz 17 zwraca przy wczesnym odczycie szachownicy poprzednie słowo. Szybkość animacji i próg modelu nie są pomiarami.
+
+## Podstawy DTP
+
 Kod [Core](../application/src/Core) nie odwołuje się do Avalonia. UI korzysta z klasy `Tester`, która serializuje operacje, pamięta Run ID, pobiera wyniki i zapisuje sesje. W normalnej pracy aktualizację inicjuje zegar UI, bez kolejki nieograniczonej liczby wywołań. Odłączenie nie wysyła STOP. Niezależnie od trybu rozpoczynaj pracę od sprawdzenia, czy wybrano właściwy egzemplarz. DTP nie identyfikuje programatora JTAG.
 
 ## Budowanie, profile, testowanie

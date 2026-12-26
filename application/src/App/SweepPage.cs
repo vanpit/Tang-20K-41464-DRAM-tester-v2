@@ -28,7 +28,8 @@ internal sealed partial class Shell
         NumericUpDown repeats = Num(1, 1), threshold = Num(0, 0, int.MaxValue);
         TextBox lo = Edit("0000"), hi = Edit("FFFF"), pat = Edit("5");
         var graph = new SweepPlot { Retention = retention };
-        var map = new MemoryMap(false); resources.Add(map);
+        Explain(graph,retention?"Retencja":"Charakterystyka");
+        var map = new MemoryMap(false);Explain(map,"Mapa"); resources.Add(map);
         var table = new ListBox { Background = Black, FontFamily = Mono, FontSize = 13 };
         var summary = Note("Brak wyników", retention ? Lilac : Mint);
         var detail = Note("Wybierz punkt wykresu lub wiersz tabeli.");
@@ -38,6 +39,7 @@ internal sealed partial class Shell
         var pointInfo = T("", 13, Muted, false, true);
         var controls = Stack(8, T(retention ? "Retencja" : "Charakterystyka", 18, Ink, true),
             Note(retention ? "Pomiar wiersz po wierszu, bez refresh podczas przerwy. Krok logarytmiczny to mnożnik." : "Próba eksperymentalna. Wynik dotyczy toru testera, nie stanowi certyfikacji klasy szybkości.", retention ? Lilac : Amber));
+        controls.Children.Add(Btn("Jak czytać ten wykres?",()=>ShowHelp(retention?"Retencja":"Charakterystyka")));
         if (!retention)
         {
             controls.Children.Add(Pair("PARAMETR X", x));
@@ -188,7 +190,7 @@ internal sealed partial class Shell
             Card(Row("*,Auto", Scroll(controls), Peers(launch, stop))),
             Row("1.2*,*", Card(Row("Auto,*,Auto", Col("*,88", T(retention ? "Błędy względem czasu" : "Stabilność pracy", 18, Ink, true), Right(pointInfo)), graph, summaryArea)),
             Card(Row("Auto,*,Auto", headings, new RowViewport(table), Peers(Btn("Eksport CSV", () => Run(() => Save("csv"))), Btn("Eksport JSON", () => Run(() => Save("json"))))))),
-            Card(Row("Auto,*,Auto", Stack(4, T("Mapa pamięci", 18, Ink, true), weak, weakInfo), map, detailArea)));
+            Card(Row("Auto,*,Auto", Stack(4, Col("*,96",T("Mapa pamięci", 18, Ink, true),Btn("Jak czytać?",()=>ShowHelp("Mapa"))), weak, weakInfo), map, detailArea)));
     }
 }
 

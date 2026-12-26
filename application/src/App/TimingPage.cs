@@ -85,7 +85,17 @@ internal sealed partial class Shell
                 if (editing || n.Value is not decimal d) return;
                 profile.Values[k] = (double)d; UpdateTiming(true);
             };
-            rows.Children.Add(TimingRow(T(k=="tRC"?"tRC • plan":k=="tRP"?"tRP • min":k, 13, Ink, true), n, ticks, effective, delta, st));
+            var caption=T(k=="tRC"?"tRC • plan":k=="tRP"?"tRP • min":k,13,Ink,true);
+            var line=TimingRow(caption,n,ticks,effective,delta,st);
+            timingLines[k]=line;
+            Explain(caption,k);Explain(n,k);Explain(line,k);
+            caption.TextDecorations=TextDecorations.Underline;
+            caption.Cursor=new(StandardCursorType.Hand);
+            caption.PointerPressed+=(_,_)=>ShowHelp(k);
+            line.PointerEntered+=(_,_)=>Highlight(k);
+            line.PointerExited+=(_,_)=>Highlight(activeHelp);
+            n.GotFocus+=(_,_)=>Highlight(k);
+            rows.Children.Add(line);
         }
         void ChangeBudget()
         {
@@ -108,12 +118,13 @@ internal sealed partial class Shell
             Peers(Pair("Powrót • LVC8T245", returnNs), Pair("Setup FPGA", setupNs)),
             calibrated, Note("Wartości domyślne to założenia projektowe, nie pomiar. Korekty opóźnień są zapisywane z profilem JSON.", Amber)));
         var validation = Scroll(validity); validation.Height = 32;
-        var editor = Card(Row("Auto,*,Auto", header, new RowViewport(Scroll(rows), 4), validation));
+        var editor = Card(Row("Auto,*,Auto,Auto", header, new RowViewport(Scroll(rows), 4), validation,timingDock));
+        editor.SizeChanged+=(_,e)=>timingDock.Height=Math.Max(180,e.NewSize.Height*.5);
         Grid.SetIsSharedSizeScope(editor, true);
         monitorInfo.Height=40;
         var diagram = Card(Row("Auto,*,Auto,Auto,Auto", Col("*,150,160,64", clockLegend, analyzer, mode, Btn("1:1", wave.Reset)), wave,
             monitorInfo,
-            Note("Przeciągnij RAS↑, CAS↓, CAS↑ lub SAMPLE. Kółko: zoom. Przeciągnięcie tła: przesuwanie."),
+            Col("*,196",Note("Plan • zielony: okno przewidywane • fiolet: Sample • błękit: limit. Kliknij wymiar lub nazwę."),Btn("Jak czytać ten wykres?",()=>ShowHelp("Sygnały"))),
             Peers(Btn("Odczytaj z urządzenia", () => Run(async () => SetProfile(await Device.ReadTimingAsync(), true))),
                 Btn("Zastosuj do urządzenia", () => Run(() => Device.ApplyAsync(ReadConfig()), "Zastosowano konfigurację"), Mint))));
         return Row("Auto,*", Card(title, 16), Col("*,600", diagram, editor));
@@ -153,7 +164,7 @@ internal sealed partial class Shell
                 f.ticks.Text = r.Ticks.ToString(); f.effective.Text = r.Effective.ToString("0.##"); f.delta.Text = r.Delta.ToString("+0.##;-0.##;0");
                 f.state.Text = r.Status; f.state.Foreground = r.Status switch { "OK" => Mint, "Limit" => Muted, "EXP" => Amber, _ => Red };
             }
-            RefreshMonitor(vm.Status);wave.Profile = profile; wave.InvalidateVisual();
+            UpdateExplanation();RefreshMonitor(vm.Status);wave.Profile = profile; wave.InvalidateVisual();
         }
         finally { editing = false; }
     }
@@ -183,6 +194,11 @@ internal sealed class Waveform : Control
     public TimingProfile Profile = TimingProfile.Create(100);
     public DqTrace? Trace;
     public bool Analyze;
+    public string? Highlight;
+    public double? CursorTick;
+    public event Action<string>? Picked;
+    readonly List<(Rect Area,string Id)> annotations=[];
+    string? picked;
     public int Mode, Trigger = 7, WidthTicks = 2;
     public event Action<string, double>? Edit;
     double zoom = 1, pan, start, offset;
@@ -203,7 +219,7 @@ internal sealed class Waveform : Control
     public void Reset() { zoom = 1; pan = 0; InvalidateVisual(); }
     public override void Render(DrawingContext dc)
     {
-        base.Render(dc); dc.FillRectangle(Black, new Rect(Bounds.Size));
+        annotations.Clear();base.Render(dc); dc.FillRectangle(Black, new Rect(Bounds.Size));
         if (Bounds.Width < 150 || Bounds.Height < 210) return;
         if(Analyze){DrawTrace(dc);return;}
         for (int i = 0; i < Names.Length; i++) DrawText(dc, Names[i], 7, Y(i) + 2, i == 7 ? Lilac : Muted, 12);
@@ -242,9 +258,7 @@ internal sealed class Waveform : Control
                 Bus(4, a, read || write ? r + s[0] : z, "ROW", Amber); if (write || read) Bus(4, r + s[0], z, "COL", Amber);
                 if (read)
                 {
-                    int valid = r + Math.Max(Profile.Ticks(Profile.Values["tRAC"]), Math.Max(s[0] + Profile.Ticks(Profile.Values["tAA"]),
-                        s[1] + Profile.Ticks(Math.Max(Profile.Values["tCAC"], Profile.Values["tOE"])))) +
-                        Profile.Ticks(Math.Max(42, Profile.FpgaOutputNs + Profile.BufferNs + Profile.ReturnNs + Profile.SetupNs));
+                    int valid = r + Profile.MinimumSample();
                     if (valid < ch)
                     {
                         dc.FillRectangle(Brush.Parse("#2545DFA1"), new Rect(X(valid), 34, Unit * (ch - valid), Bounds.Height - 65));
@@ -268,7 +282,49 @@ internal sealed class Waveform : Control
                 Pulse(8, fire < 0 ? a : fire + 3, fire < 0 ? a : Math.Min(z, fire + 3 + WidthTicks), false, Amber);
                 DrawText(dc, "tRAS", X(r) + 4, Y(0), Mint); if (read || write) DrawText(dc, "tCAS", X(c) + 4, Y(1), Mint);
                 DrawText(dc, "RP min", X(rh) + 4, Y(0) + 4, Muted);
-                if (read || write) DrawText(dc, "tRCD", X(r) + 2, Bounds.Height - 24, Muted);
+                if (cycle==0 && CursorTick.HasValue)dc.DrawLine(new Pen(Amber,3),new(X(CursorTick.Value),32),new(X(CursorTick.Value),Bounds.Height-26));
+                void Span(string key,double from,double to,int row,bool limit=false)
+                {
+                    double left=X(from),right=X(to),y=Y(row);
+                    annotations.Add((new Rect(left-3,y-3,Math.Max(8,right-left+6),26),key));
+                    if(Highlight!=key)return;
+                    var color=limit?Brush.Parse("#75BFFF"):Amber;
+                    var pen=new Pen(color,1.5);
+                    dc.FillRectangle(Brush.Parse(limit?"#33559EFF":"#33FFAE47"),new Rect(left,34,Math.Max(3,right-left),Bounds.Height-64));
+                    foreach(double x in new[]{left,right})dc.DrawLine(pen,new(x,34),new(x,Bounds.Height-28));
+                    dc.DrawLine(pen,new(left,y+10),new(right,y+10));
+                    foreach(int sign in new[]{1,-1})
+                    {
+                        double x=sign==1?left:right;
+                        foreach(int dy in new[]{-4,4})dc.DrawLine(pen,new(x,y+10),new(x+6*sign,y+10+dy));
+                    }
+                    if(cycle==0)DrawText(dc,$"{key}  {(key=="Sample"?sample-r:to-from)*ns:F2} ns",84,Bounds.Height-24,color);
+                }
+                Span("tRAS",r,rh,0);Span("tRP",rh,r+end,0);Span("tRC",r,r+end,8);
+                Span("tASR",a,r,4);
+                if(read||write)
+                {
+                    Span("tRCD",r,c,1);Span("tCAS",c,ch,1);Span("tRAH",r,r+s[0],4);
+                    Span("tASC",c-Profile.Values["tASC"]/ns,c,4,true);Span("tCAH",c,c+Profile.Values["tCAH"]/ns,4,true);
+                    Span("Turnaround",rh,r+end-3,6);
+                }
+                if(read)
+                {
+                    Span("Sample",sample,sample,7);
+                    Span("tRAC",r,r+Profile.Values["tRAC"]/ns,5,true);
+                    Span("tCAC",c,c+Profile.Values["tCAC"]/ns,3,true);
+                    if(Highlight=="tAA")Span("tAA",r+s[0],r+s[0]+Profile.Values["tAA"]/ns,5,true);
+                    if(Highlight=="tOE")Span("tOE",c,c+Profile.Values["tOE"]/ns,3,true);
+                    if(Highlight=="tOFF")Span("tOFF",ch,ch+Profile.Values["tOFF"]/ns,5,true);
+                }
+                if(write)
+                {
+                    Span("tWP",c,c+Profile.Values["tWP"]/ns,2,true);
+                    Span("tWR",ch,ch+Profile.Values["tWR"]/ns,2,true);
+                    Span("tDS",c-Profile.Values["tDS"]/ns,c,5,true);
+                    Span("tDH",c,c+Profile.Values["tDH"]/ns,5,true);
+                }
+                if(cycle==0 && Highlight==null)DrawText(dc,CursorTick.HasValue?"Linia pomarańczowa: aktualny krok":"Kliknij sygnał  •  przeciągnij zbocze  •  kółko: zoom",82,Bounds.Height-24);
             }
         }
         DrawText(dc, "ns  /  #", 6, 7);
@@ -320,16 +376,22 @@ internal sealed class Waveform : Control
         else if (Math.Abs(p.X - X(s[6] + s[1])) < 8 && Math.Abs(p.Y - Y(1) - 10) < 20) handle = "tRCD";
         else if (Math.Abs(p.X - X(s[6] + s[3])) < 8 && Math.Abs(p.Y - Y(1) - 10) < 20) handle = "tCAS";
         else if (Math.Abs(p.X - X(s[6] + s[2] + s[7]*.5)) < 8 && Mode is 0 or 4 or 6 or 8) handle = "Sample";
+        picked=handle??annotations.LastOrDefault(x=>x.Area.Contains(p)).Id;
         e.Pointer.Capture(this);
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if (e.Pointer.Captured != this) return;
+        if (e.Pointer.Captured != this || Math.Abs(e.GetPosition(this).X-start)<3) return;
         if(Analyze)return;
         var p = e.GetPosition(this); var s = Profile.Schedule();
         if (handle == null) { pan = Math.Clamp(offset + (start - p.X) / Unit, 0, Math.Max(0, (s[5] * Cycles + s[6]) * (1 - 1 / zoom))); InvalidateVisual(); return; }
         double ticks = Math.Round(pan + (p.X - 78) / Unit - (handle=="Sample"?s[7]*.5:0)) - s[6] - (handle == "tCAS" ? s[1] : 0);
         Edit?.Invoke(handle, Math.Clamp(ticks, 0, 240) * 1000 / Profile.MHz);
     }
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) => e.Pointer.Capture(null);
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        e.Pointer.Capture(null);
+        if(picked!=null&&Math.Abs(e.GetPosition(this).X-start)<3)Picked?.Invoke(picked);
+        picked=null;
+    }
 }

@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 
 namespace DramTester.Core;
 
-public sealed class HistoryStore(bool demo, string? folder = null)
+public sealed partial class HistoryStore(bool demo, string? folder = null)
 {
     public static string Home => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"41464 DRAM Tester v2");
     readonly string directory = folder ?? Home;
@@ -24,6 +24,8 @@ public sealed class HistoryStore(bool demo, string? folder = null)
             db.Open();
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
+                CREATE TABLE IF NOT EXISTS report_parts(id TEXT,offset_no INTEGER,payload BLOB NOT NULL,PRIMARY KEY(id,offset_no));
+                CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,title TEXT NOT NULL,payload BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS sessions(
                 id INTEGER PRIMARY KEY, started TEXT NOT NULL, marking TEXT, identifier TEXT,
                 result TEXT, errors INTEGER, speed INTEGER, seconds REAL, search_text TEXT, payload BLOB NOT NULL);
