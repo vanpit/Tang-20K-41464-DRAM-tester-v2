@@ -18,6 +18,7 @@ wire [31:0] run_id;
 wire [7:0] state,event_id,a;
 wire power,enabled,busy,cell_done,error,clearing,ras,cas,we,oe,dir,disabled,drive,trigger;
 wire [63:0] health;
+wire [415:0] metrics;
 controller dut(.*);
 tri [3:0] dq;
 assign dq=drive?dout:4'bz;
@@ -27,7 +28,7 @@ reg [15:0] bad=0;
 dram41464 chip(power&&!fast_rst,enabled&&!fast_rst,ras,cas,we,oe,drive,dir,disabled,a,dq,access_ns,fault,bad);
 time began,last_ref[0:255],last_write;
 integer n=0,samples=0,gaps=0;
-reg invalid=0;
+reg invalid=0,await_read=0;
 always @(posedge fast)if(!fast_rst)begin
  if(!power&&(enabled||!disabled||drive))$fatal(1,"OFF");
  if(drive&&!disabled&&!dir)$fatal(1,"direction");
@@ -39,14 +40,15 @@ always @(posedge fast)if(!fast_rst)begin
 end
 always @(negedge ras)begin
  if(!power||!enabled)$fatal(1,"RAS OFF");
- if(dut.tx_ref&&state>=3)begin
+ if(dut.bus.refreshing&&state>=3)begin
    if(last_ref[a]>began&&$time-last_ref[a]>4000000&&!cfg[9])$fatal(1,"refresh overdue");
    last_ref[a]=$time;
  end
- if(state==3&&!dut.tx_ref&&dut.algo==15)begin
-    if(!we)last_write=$time;
-    else if(dut.tx_addr[7:0]==0)begin
-      gaps=gaps+1;$display("retention row %h: %0d ns",a,$time-last_write);
+ if(state==3&&!dut.bus.refreshing&&dut.algo==15)begin
+    if(!we)begin last_write=$time;await_read=1;end
+    else if(await_read)begin
+      await_read=0;
+      gaps=gaps+1;$display("retention row %h: RAS %0d -> %0d ns; gap %0d ns, overhead %0d ns",a,last_write,$time,$time-last_write,$time-last_write-cfg[143:128]*1000000);
       if($time-last_write<cfg[143:128]*1000000||$time-last_write>cfg[143:128]*1000000+1000)$fatal;
     end
  end
@@ -70,6 +72,48 @@ initial begin
  cfg={24'd0,8'd15,16'd4000,16'd200,16'd250,8'd8,8'd255,16'd2500,16'd5,32'd0,16'd1,16'd0,16'hffff,16'd0,8'd3,8'd15,8'd0,8'd0};
  timing={8'd0,8'd8,8'd66,8'd44,8'd41,8'd38,8'd9,8'd5};
  repeat(6)@(negedge clk);rst=0;fast_rst=0;
+ if($test$plusargs("drain"))begin
+    access_ns=80;cfg[31:24]=0;cfg[8]=1;
+    timing={8'd0,8'd8,8'd53,8'd31,8'd28,8'd25,8'd9,8'd5};
+    launch(11,7,0);
+    for(i=0;i<3;i=i+1)begin
+      case(i)
+        0: wait(state==3&&!cas&&!we);
+        1: wait(state==3&&!cas&&we);
+        2: wait(state==3&&!ras&&dut.bus.refreshing);
+      endcase
+      @(negedge clk);pause=1;@(negedge clk);pause=0;wait(state==5);
+      repeat(50)begin @(negedge clk);if(!cas)$fatal(1,"data after PAUSED");end
+      resume=1;@(negedge clk);resume=0;
+    end
+    wait(dut.pass_no>=4&&dut.outstanding&&dut.inflight);
+    @(negedge clk);stop=1;@(negedge clk);stop=0;check_end(9);
+    if(dut.errors||dut.reads+dut.writes<240)$fatal(1,"pause/replay");
+    cfg[8]=0;cfg[15]=1;cfg[127:96]=2;
+    launch(11,7,14);check_end(8);
+    if(dut.errors!=2||dut.reads!=2||dut.writes!=9)$fatal(1,"limit 2");
+    $display("PASS continuous, read/write/refresh pause, queued STOP and limit 2");$finish;
+ end
+ if($test$plusargs("matrix"))begin
+    cfg[143:128]=1;cfg[79:64]=1;cfg[227:224]=5;cfg[47:32]=16'h00fd;
+    launch(15,16'h0102,0);check_end(7);
+    if(gaps!=4||dut.reads!=12||metrics[63:32]<189000||metrics[63:32]>189200||metrics[415:384]-metrics[383:352]!=metrics[63:32])$fatal;
+    cfg[79:64]=0;cfg[12]=1;cfg[227:224]=10;cfg[47:32]=16'hfe97;
+    launch(15,16'hff97,0);check_end(7);
+    if(gaps!=6||dut.reads!=2)$fatal;
+    cfg[12]=0;cfg[47:32]=65535;cfg[227:224]=0;
+    launch(15,65535,0);check_end(7);
+    if(gaps!=7||dut.reads!=1)$fatal;
+    cfg[15]=1;cfg[79:64]=39;
+    launch(3,65535,14);check_end(8);
+    if(dut.errors!=40||dut.distinct_count!=1||dut.drops!=8||record[95:80]!=65535)$fatal;
+    index=255;repeat(2)@(negedge clk);if(record[63:32]!=40||record[95:80]!=65535)$fatal;
+    cfg[79:64]=0;cfg[47:32]=0;cfg[15]=0;
+    launch(3,8,0);wait(state==3&&dut.outstanding);
+    @(negedge clk);dut.budget=17'd130700;
+    wait(!busy);if(state!=10||dut.late!=1||enabled||power)$fatal;
+    $display("PASS retention matrix, repeat FIFO and missed deadline");$finish;
+ end
  if($test$plusargs("full"))begin
     launch(0,65535,0);check_end(7);
     if(dut.reads!=655360||dut.writes!=720896)$fatal;
@@ -82,12 +126,14 @@ initial begin
      2:begin access_ns=120;timing[23:16]=31;end
      3:begin access_ns=150;timing[23:16]=38;end
     endcase
-    cfg[31:24]=i;launch(0,63,0);
+    timing[56]=i[0];timing[31:24]=41+i[0];timing[39:32]=44+i[0];timing[47:40]=66+i[0];cfg[31:24]=i;launch(0,63,0);
     if(i==0)begin
       wait(state==3);$dumpfile("build/cycles.vcd");$dumpvars(0,ras,cas,we,oe,dq,a,dir,disabled,drive,trigger,power,enabled);
       repeat(1800)@(negedge clk);$dumpoff;
     end
     check_end(7);if(dut.reads!=640||dut.writes!=704)$fatal;
+    if(metrics[31:0]!=66+i[0]||metrics[63:32]!=66+i[0]||metrics[95:64]!=1343+dut.refreshes||!metrics[340])
+      $fatal(1,"edge stats min %d max %d count %d refresh %d",metrics[31:0],metrics[63:32],metrics[95:64],dut.refreshes);
  end
  cfg[15]=1; // continue diagnostic coverage even on a failed sanity check
  for(i=1;i<=11;i=i+1)begin
@@ -100,14 +146,17 @@ initial begin
  launch(3,255,14);check_end(8);
  if(count!=32||dut.drops!=224||dut.bits!=1024||dut.distinct_count!=256||nibble!=15)$fatal(1,"overflow");
  cfg[127:96]=1;launch(3,63,14);check_end(8);if(dut.errors!=1)$fatal;
+ // The prefetched W1 at this same address must not reach CAS after R0 fails.
+ cfg[47:32]=0;launch(11,7,14);check_end(8);
+ if(dut.errors!=1 || dut.reads!=1 || dut.writes!=8 || record[95:80]!=0)$fatal(1,"speculative write");
  cfg[127:96]=0;
  for(i=0;i<2;i=i+1)begin
-   launch(3,63,0);wait(!cas&&we==i);@(negedge clk);stop=1;@(negedge clk);stop=0;check_end(9);
+   launch(3,63,0);wait(state==3&&!cas&&we==i);@(negedge clk);stop=1;@(negedge clk);stop=0;check_end(9);
  end
  launch(3,15,0);wait(state==3);@(negedge clk);pause=1;@(negedge clk);pause=0;wait(state==5);
  repeat(110000)@(negedge clk);if(dut.refreshes<256)$fatal;
  resume=1;@(negedge clk);resume=0;check_end(7);
- launch(3,15,0);wait(!cas);@(negedge clk);fast_rst=1;rst=1;repeat(5)@(negedge clk);
+ launch(3,15,0);wait(state==3&&!cas);@(negedge clk);fast_rst=1;rst=1;repeat(5)@(negedge clk);
  if(health[31:0]!=1||!health[35]||power||enabled||drive||!disabled||state!=10)$fatal;
  rst=0;fast_rst=0;launch(3,15,0);check_end(7);
  cfg[15]=0;

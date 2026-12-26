@@ -1,5 +1,7 @@
 # Ograniczenia elektryczne
 
+**2.1** — bez zmian PCB. [Budżet toru i ograniczenia IDDR](MEASUREMENT_ACCURACY.md). Rezerwa 42 ns pozostaje założeniem.
+
 Wyłącznie Primer 20K GW2A-LV18PG256C8/I7 C, Lite Dock i PCB 1.1. [Tabela połączeń](../hardware/PCB-1.1.md). V1 i V2 mają takie same IO_LOC. Zidentyfikowane sieci nie potwierdzają obsady elementów konkretnej płytki.
 
 - U1/U2 [SN74AHCT245](https://www.ti.com/lit/ds/symlink/sn74ahct245.pdf): 5 V stale, DIR do 3,3 V przez R2/R1 5 kΩ, A→B. /OE wysokie przez R14/R13 10 kΩ. R7…10 33 Ω, R17…24 na PCB opisane 0 Ω, BOM dopuszcza 33 Ω.

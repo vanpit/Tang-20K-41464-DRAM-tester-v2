@@ -1,5 +1,7 @@
 # Przyszłe programowanie — procedura nieaktywna
 
+**2.1:** żaden obraz nie jest zakwalifikowany sprzętowo. Dawne identyfikatory 2.0 nie odpowiadają [obecnym raportom](V2_1_TIMING_OPTIMIZATION.md). Procedura pozostaje nieaktywna.
+
 Nie wykonano enumeracji JTAG ani żadnego zapisu na urządzeniu. Zbudowanie .fs nie jest poleceniem programowania. [Dry-run](../tools/target_check.py) używa wyłącznie obiektów w pamięci, fikcyjnych ścieżek, VID/PID i IDCODE. Nie ma backendu wysyłającego polecenia. Test: `python tools/target_check.py`.
 
 ## Wymagania dla przyszłego backendu, po odrębnej decyzji

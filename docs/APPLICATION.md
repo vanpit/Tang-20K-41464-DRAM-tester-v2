@@ -1,5 +1,9 @@
 # 41464 DRAM Tester v2 • Windows x64
 
+**2.1.0** — [aktualne ćwiczenia i ilustracje](Instrukcja.html), [wyniki bieżące](V2_1_REGRESSION.md). Timingi: plan wielocyklowy i osobno cyfrowy monitor lub Model, analizator 16×4, opcja zbocza. Charakterystyka: podgląd planu, efektywne osie, osobne granice Y i powtórzenia. Urządzenie: rzeczywisty stan po synchronizacji LOCK, utraty, kontrola DUT i capabilities. Po drops kolor różowy ≥1 oznacza nieznaną powtarzalność. W DEMO nie korzystaj z czasu animacji jako benchmarku.
+
+## Poniżej historia i podstawy obsługi 2.0
+
 ## Audyt wyrównania — Windows, 26.12.2026
 
 Wersja Release po poprawkach: **10 332 sprawdzenia geometrii bez błędów** w tej próbie, 59/59 testów .NET. Liczba sprawdzeń zależy m.in. od liczby zrealizowanych wierszy list. Testy są lokalne i nie wymagają sprzętu.

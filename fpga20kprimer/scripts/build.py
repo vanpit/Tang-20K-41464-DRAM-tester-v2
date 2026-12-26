@@ -16,7 +16,7 @@ GOWIN = (os.environ.get("GW_SH") or shutil.which("gw_sh") or
          next(Path("C:/Gowin").glob("*/IDE/bin/gw_sh.exe"), None))
 
 
-def prepare(mhz, *, place=1, route=1, fan=23, output_iob=0, suffix=""):
+def prepare(mhz, *, place=1, route=1, fan=23, output_iob=0, ddr=1, trace=1, suffix=""):
     out = ROOT / "build" / (str(mhz)+suffix)
     out.mkdir(exist_ok=True, parents=True)
     mult = mhz // 27
@@ -27,6 +27,7 @@ def prepare(mhz, *, place=1, route=1, fan=23, output_iob=0, suffix=""):
         if f.name=="top.sv":
             contents,n = re.subn(r"parameter MULT=\d+",f"parameter MULT={mult}",contents)
             assert n==1, "Missing TOP frequency parameter"
+            contents=contents.replace("DDR=1, TRACE=1",f"DDR={ddr}, TRACE={trace}")
         elif f.name=="gowin_rpll.v":
             for key, value in [("FBDIV_SEL",mult-1),("ODIV_SEL",odiv)]:
                 contents,n = re.subn(rf"rpll_inst\.{key} = \d+;",f"rpll_inst.{key} = {value};",contents)
@@ -68,6 +69,9 @@ def analyze(mhz, suffix=""):
                   dsp=float(field(r"^  DSP +\| ([\d.]+)",rpt)) if "  DSP " in rpt else 0,
                   fast_fmax=float(field(r" fast +[\d.]+\(MHz\) +([\d.]+)\(MHz\)")),
                   paths=int(field(r"Paths Analyzed>:(\d+)")), unconstrained=None)
+    for name, label in [("iddr_count","--IDDR"),("iologic_count","IOLOGIC"),("io_ff_count","--I/O Register as FF")]:
+        match=re.search(r"^  +"+re.escape(label)+r" +\| (\d+)",rpt,re.M)
+        result[name]=int(match[1]) if match else None
     for check in ["Setup","Hold"]:
         result[check.lower()+"_violations"]=int(field(check+r" Violated Endpoints>:(\d+)"))
         vals=re.findall(r"^  (?:fast|clk) +"+check.lower()+r" +([-\d.]+)",tr,re.M)
@@ -82,10 +86,18 @@ def analyze(mhz, suffix=""):
         if check in ["Setup", "Hold"]:
             # Gowin per-domain TNS excludes inter-clock paths. Sum the worst
             # negative path for each endpoint only if the table covers all.
+            if rows:
+                result[key+"_critical_clocks"]=rows[0][4:6]
+                result[key+"_critical_skew_ns"]=float(rows[0][7])
             endpoints = {}
+            cross = set()
             for row in rows:
                 if float(row[1])<0:
                     endpoints.setdefault(row[3],float(row[1]))
+                    if row[4].split(":")[0]!=row[5].split(":")[0]:
+                        cross.add(row[3])
+            # The report only lists 25 paths: absence here is not proof of no crossings.
+            result[key+"_cross_violating_endpoints_shown"]=len(cross)
             result[key+"_endpoint_tns"]=(round(sum(endpoints.values()),3)
                                          if len(endpoints)==result[key+"_violations"] else None)
         if rows and check!="Minimum Pulse Width":
@@ -104,10 +116,10 @@ def analyze(mhz, suffix=""):
     return result["internal_ok"]
 
 
-def build(mhz, *, place=1, route=1, fan=23, output_iob=0, suffix=""):
+def build(mhz, *, place=1, route=1, fan=23, output_iob=0, ddr=1, trace=1, suffix=""):
     if not GOWIN:
         raise SystemExit("Set GW_SH to the location of gw_sh.exe")
-    out = prepare(mhz,place=place,route=route,fan=fan,output_iob=output_iob,suffix=suffix)
+    out = prepare(mhz,place=place,route=route,fan=fan,output_iob=output_iob,ddr=ddr,trace=trace,suffix=suffix)
     stamp=time.time()
     print(f"Building {mhz} MHz ...", flush=True)
     with (out/"build.log").open("w") as log:

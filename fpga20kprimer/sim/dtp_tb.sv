@@ -1,6 +1,5 @@
 `timescale 1ns/1ps
-// UART pin-level harness. The command stub only acknowledges HELLO, echoes PING,
-// and returns monotonic IDs for START, so duplicate execution is observable.
+// Pin-level harness: count every backend mutation and return monotonic START IDs.
 module dtp_tb;
     parameter integer DIV=12;
     reg clk=0, rst=1, rx=1;
@@ -29,6 +28,7 @@ module dtp_tb;
             case(cmd)
                 1: begin size <= 4; data <= 32'h31505444; end
                 4: if(len>64) $fatal(1,"Oversized payload escaped validator");
+                17,18,20,33,34,35,65,66,67,68: size <= 0;
                 32: begin
                     starts <= starts+1;
                     data <= starts+1;

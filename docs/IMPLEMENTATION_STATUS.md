@@ -1,4 +1,10 @@
-# Status V2
+# Status V2.1.0 — tylko offline
+
+- Baza ebcbaea, regresja przed zmianami i odtwarzalna V2.0.1 (5816ea7): [dziennik A](V2_0_1_AUDIT_FIXES.md).
+- B: kolejka, oddzielne wydanie i rozliczenie, harmonogram RAS w PHY, IDDR, analizator 16×4, DTP 1.2, aplikacja 2.1.0. Po korekcie nasycania licznika bitów i rozszerzeniu monitora do 52 B ponowiono P&R. Macierze release i release-r2: 189/216/243 dodatnie, 270 odrzucone. Zakończono: [architektura](V2_1_ARCHITECTURE.md), [STA](V2_1_TIMING_OPTIMIZATION.md), [24 porównania](V2_1_BENCHMARKS.md), [regresja i ograniczenia](V2_1_REGRESSION.md). 72/72 .NET, 11914 kontroli DEMO, pełne testy Verilatora. Następny etap badawczy: [kwalifikacja toru](MEASUREMENT_ACCURACY.md), nie została wykonana.
+- Prace na main, bez push, bez programatora, portów i ingerencji w V1. Testy aplikacji wyłącznie DEMO.
+
+## Historia V2.0 (nie opisuje aktualnej implementacji)
 1. Odczytano V1 3a65501, projekt Primer C, netlistę KiCad 10 i PCB. Główne ryzyka: CE, moment próbki, brak refresh, reset. Repo lokalne main; brak interakcji ze sprzętem.
 2. Uzgodniono DTP/1, mapę rejestrów i transport. Osobna domena PHY i handshake jednopozycyjny z 27 MHz; ogranicza koszt szerokich liczników i transportu w ścieżce szybkiej.
 3. RAS-only, inicjalizacja, izolacja, 4-stanowy model podstawki i checkery. Podczas resetu awaryjnego model przerywa dostęp razem z wymuszeniem izolacji.

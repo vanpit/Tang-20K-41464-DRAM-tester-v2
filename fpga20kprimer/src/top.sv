@@ -1,4 +1,4 @@
-module top #(parameter MULT=7)(
+module top #(parameter MULT=7, DDR=1, TRACE=1)(
  input clk,input_button,uart_rx,output uart_tx,oscilloscope_trigger,
  output dram_power_sw,dram_io_chip_oe,dram_io_chip_dir,dram_oe,dram_we,dram_ras,dram_cas,
  output dram_oe_we_ras_cas_chip_ce,dram_addr_chip_ce,output [7:0] dram_addr,
@@ -31,6 +31,7 @@ module top #(parameter MULT=7)(
  wire [31:0] crc_errors,framing_errors,run_id,trig;
  wire [255:0] cfg,dq_counts;
  wire [63:0] timing,health;
+ wire [415:0] metrics;
  wire start,manual,stop,pause,resume,cell_valid,cell_done,busy,error,clearing;
  wire [15:0] lookup;
  wire [3:0] nibble,dout;
@@ -39,13 +40,13 @@ module top #(parameter MULT=7)(
  wire power,enabled,drive,disabled;
  dtp #(.CLK_HZ(27000000)) link(clk,rst,uart_rx,uart_tx,request,cmd,seq_id,len,payload,respond,status,size,data,
     crc_errors,framing_errors,|event_id,event_id,run_id);
- registers #(.MULT(MULT)) regs(clk,rst,button,request,cmd,len,payload,respond,status,size,data,
+ registers #(.MULT(MULT),.DDR(DDR),.TRACE(TRACE)) regs(clk,rst,button,request,cmd,len,payload,respond,status,size,data,
     crc_errors,framing_errors,run_id,state,snapshot,dq_counts,busy,error,clearing,cell_done,count,record,nibble,
-    lookup,cfg,timing,trig,start,manual,stop,pause,resume,cell_valid,leds,health);
- controller #(.MULT(MULT)) core(clk,fast,rst,fast_rst,start,manual,stop,pause,resume,cell_valid,cmd==8'h41,
+    lookup,cfg,timing,trig,start,manual,stop,pause,resume,cell_valid,leds,health,metrics);
+ controller #(.MULT(MULT),.DDR(DDR),.TRACE(TRACE)) core(clk,fast,rst,fast_rst,start,manual,stop,pause,resume,cell_valid,cmd==8'h41,
     payload[15:0],payload[19:16],cfg,timing,trig,payload[7:0],lookup,nibble,record,count,dq_counts,snapshot,
     run_id,state,power,enabled,busy,cell_done,error,clearing,event_id,
-    dram_ras,dram_cas,dram_we,dram_oe,dram_io_chip_dir,disabled,drive,dram_addr,oscilloscope_trigger,dout,dram_io,health);
+    dram_ras,dram_cas,dram_we,dram_oe,dram_io_chip_dir,disabled,drive,dram_addr,oscilloscope_trigger,dout,dram_io,health,metrics);
  // Independent of both running clocks when LOCK falls.
  assign dram_power_sw=power&&!rst;
  assign dram_addr_chip_ce=!enabled||rst;

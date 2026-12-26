@@ -25,7 +25,7 @@ for mhz in map(int,sys.argv[1:] or [189]):
         with ThreadPoolExecutor(6) as pool:
             with (root/f'fpga20kprimer/reports/{os.environ["BENCH"]}-bench.txt').open('w') as log:
                 for line in pool.map(bench,[(alg,ns) for ns in [80,100,120,150] for alg in [3,1,2,11,0,16]]):
-                    print(line,file=log,flush=True)
+                    print(line.rstrip(),file=log,flush=True)
         continue
     result=sp.check_output([out/'full.exe'],cwd=out,text=True)
     print(result,flush=True)

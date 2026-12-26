@@ -74,7 +74,7 @@ internal sealed class Simulation
     readonly int sample;
     readonly double slowMargin;
     readonly Random random;
-    int phaseIndex,position;
+    int phaseIndex,position,residue;
     long steps;
     double previous;
     public Snapshot State { get; }
@@ -98,12 +98,13 @@ internal sealed class Simulation
         rate=fast?double.PositiveInfinity:Math.Clamp(perPass/11.0,12,750000);
         var s=c.Timing.Schedule();
         sample=s[2];
+        double instant=sample+s[7]*.5;
         double tick=1000/c.Timing.MHz;
         // An explicitly synthetic, seed-reproducible part. No calibration is implied.
-        slowMargin=new[] {sample*tick-165,(sample-s[1])*tick-111,(sample-s[0])*tick-132,
+        slowMargin=new[] {instant*tick-165,(instant-s[1])*tick-111,(instant-s[0])*tick-132,
             (s[1]*tick-39)*4,(s[4]*tick-165)*2,((s[3]-s[1])*tick-118)*2,
             ((s[5]-s[4])*tick-104)*3,s[5]*tick-275}.Min();
-        State=new() { Presence=c.SkipPresence?Presence.Unverified:scenario==2&&(c.DqMask&4)!=0?Presence.BusStuck:scenario==9?Presence.Suspect:Presence.Responding, RunId=id, State=DeviceState.Running,Power=true,Pll=true,Pass=1,Algorithm=c.Algorithms[0] };
+        State=new() { Presence=c.SkipPresence?Presence.Unverified:scenario==2&&(c.DqMask&4)!=0?Presence.BusStuck:scenario is 14 or 15 or 16?Presence.NoResponse:scenario==9?Presence.Suspect:Presence.Responding, RunId=id, State=DeviceState.Running,Power=true,Pll=true,Pass=1,Algorithm=c.Algorithms[0] };
         if(!c.ContinueSuspect && State.Presence>Presence.Responding)Finish(DeviceState.Fail);
     }
     public void Pause(bool pause)
@@ -118,8 +119,9 @@ internal sealed class Simulation
         clock.Stop();
         State.State=state; State.Power=false; State.Message=message;
         State.Complete=state is DeviceState.Pass or DeviceState.Fail;
-        if (state==DeviceState.Fault) State.Pll=false;
+        if (state==DeviceState.Fault){State.Pll=false;State.PllLosses=1;State.Interrupted=true;}
     }
+    internal Action<int,int,int,int,int,bool,int,bool>? ObserveOperation { get; init; }
     public void Advance()
     {
         var s=State;
@@ -152,10 +154,12 @@ internal sealed class Simulation
                     s.Suboperation=sub;
                     bool write=march ? p.Index==0 || sub==1 : p.Index%2==0;
                     int datum=sub==0?value:15-value;
-                    if (write) { memory[location]=(byte)datum; s.Writes++; }
+                    ObserveOperation?.Invoke(s.Pass,p.Algorithm,p.Index,sub,address,write,datum,s.Reverse);
+                    if (write) { residue=datum;memory[location]=(byte)datum; s.Writes++; }
                     else
                     {
                         int actual=Inject(memory[location],address,p.Algorithm);
+                        LastExpected=datum;LastActual=actual;LastRead=address;
                         s.Reads++;
                         int error=(actual^datum)&config.DqMask;
                         s.Verified[address]=1;
@@ -186,8 +190,10 @@ internal sealed class Simulation
             s.Pass++;
         }
     }
+    public int LastExpected,LastActual,LastRead;
     int Inject(int value,int address,int algo)
     {
+        if(scenario>=14)return scenario==14?15:scenario==15?0:residue;
         int key=unchecked((address*1103515245+config.Seed*13)&int.MaxValue);
         int delta=scenario switch
         {

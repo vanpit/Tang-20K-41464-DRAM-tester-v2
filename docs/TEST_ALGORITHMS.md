@@ -1,5 +1,7 @@
 # Sekwencje diagnostyczne
 
+**2.1:** przed algorytmem domyślnie wykonywane jest dodatkowe 24 W + 24 R pod 0000, 00FF, FF00 i FFFF, również poza zakresem. Nie wliczać ich do N, liczników błędów i pokrycia. [Diagnostyka](V2_0_1_AUDIT_FIXES.md) i [odpowiedzialność potoku](V2_1_ARCHITECTURE.md).
+
 N to liczba wybranych słów, 1 oznacza 1111. Odczyty sprawdzają tylko bity w masce DQ; zapisy są zawsze pełnymi słowami. Wszystkie testy są destrukcyjne. [Wspólny silnik](../fpga20kprimer/src/sequence_engine.sv) zmienia adres dopiero po ostatniej operacji elementu March.
 
 | Test | Kolejność domyślna | Koszt |

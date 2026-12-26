@@ -1,5 +1,7 @@
 # Plan pierwszego uruchomienia — jeszcze niewykonany
 
+**2.1** — kandydat do przyszłej weryfikacji: release/189, build 210031, nie 270. Dodać oba zbocza DQ, pomiar odstępów dla wszystkich zmian kierunku i wyłączenia U3. [Lista parametrów](MEASUREMENT_ACCURACY.md). Ten dokument nie jest zgodą na czynności sprzętowe.
+
 Wyłącznie po osobnej zgodzie na sprzęt. Każda niezgodność oznacza przerwanie próby przed następnym etapem. Zachować ślady i identyfikatory wg [kalibracji](CALIBRATION.md).
 
 1. Odłączona płytka: sprawdzić oznaczenia, kierunek J1, lutowanie, brak zwarć szyn, R11–14/R16 i orientację ZIF. Wyjąć DUT. Przygotować ograniczenie prądu, miernik oraz sondy o małej pojemności. Nie wprowadzać 5 V na wejścia FPGA.

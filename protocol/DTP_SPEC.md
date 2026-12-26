@@ -1,3 +1,12 @@
+# DTP 1.2 — firmware 0x0210 (2.1.0)
+
+Rozszerzenie addytywne, nie zmienia formatu ramki v1, wersji COBS ani kolejności bajtów. Kody w tym rozdziale szesnastkowe. W HELLO pozostaje DTP1, @4 MHz u16, @6 wersja u16, @8 build u32 = 210000 + 4 × (MHz/27) + 2 × DDR + TRACE (210031/210035/210039 dla pełnych 189/216/243). Build opisuje wariant funkcjonalny; strategię routingu i konkretny FS identyfikuje SHA-256 z raportu. CAPABILITIES bit 18 sesja, 19 potok i monitor, 20 IDDR, 21 historia DQ. Brak bitu oznacza brak funkcji, nie wynik zerowy. Klient 2.1 wymaga bitu 18. Bazowy plik commands.json opisuje publiczne kody 1.0; rozszerzenia 05/06/25/26/27 są obsługiwane bezpośrednio.
+
+- 26: CONFIG i TIMINGS zatrzaśnięte na START (40 B), nie bieżąca propozycja. Czytać wyłącznie w kontekście istniejącego przebiegu.
+- TIMINGS @7: 0 zbocze narastające, 1 opadające (+½ T, wymaga bitu 20). CAS↑ ≥ S+3+faza, RAS↑ ≥ CAS↑+3. EP−RR ≥ max(ceil(115 ns/T),lead+ceil(40 ns/T)+1). EP to okres w przygotowanym strumieniu, nie pełen czas ręcznego dostępu.
+- 27 GET_METRICS: żądanie bez argumentów, 52 B odpowiedzi. @0 minimum, @4 maksimum, @8 liczba **odstępów** RAS (u32), @12 suma u64, @20 liczba odstępów ponad EP, @24 Run ID, @28 ostatni znacznik u32. Przy count=0 brak pomiaru (min może wynosić FFFFFFFF). @32…39 szesnaście nibbli od najstarszego, niski pierwszy. @40 u32: b0…3 oczekiwane DQ, b4…19 adres, b20 valid śladu. @44 i @48 u32 początek i koniec pierwszego najdłuższego odstępu. Jednostka znaczników: takt fast modulo 2³². Odczyt po zakończeniu; porównaj Run ID. Nie używać śladu bez bitu 21, valid i odczytów algorytmu. Stan FAULT unieważnia dane. [Ograniczenia](../docs/V2_1_ARCHITECTURE.md).
+- Sesja nadal wymaga oczekiwania na odpowiedź. Przepełnienie odbiornika nie jest mechanizmem kolejkowania. W razie timeoutu retransmituj identyczną ramkę, nie przydzielaj nowego tokenu.
+
 # Rozszerzenie DTP 1.1 (firmware 0201, build 200100)
 
 Ramka nadal v1. Wymagany bit 18 CAPABILITIES; aplikacja odrzuca starsze firmware. Poniższe zmiany mają pierwszeństwo przed opisem bazowym.

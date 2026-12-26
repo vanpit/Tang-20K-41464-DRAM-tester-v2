@@ -1,5 +1,7 @@
 # Kompilacja Primer 20K (offline)
 
+**2.1:** użyj `python fpga20kprimer/scripts/experiment.py nowa-etykieta 189 216 243 270` z nieużywaną nazwą. Warianty w build/MHz-etykieta i reports/etykieta. [Wyniki release](V2_1_TIMING_OPTIMIZATION.md). Nie myl z historycznym katalogiem bez etykiety, który zwykłe build.py może zastąpić. Poniższe polecenia podstawowe opisują ten starszy sposób pracy.
+
 Projekt [PrimerV2.gprj](../fpga20kprimer/PrimerV2.gprj) jest zapisany przez
 Gowin Education V1.9.11.03, target GW2A-LV18PG256C8/I7, rewizja **C**
 (gw2a18c-011), top `top`. Nie zastępuj układu inną wersją. Zachowaj

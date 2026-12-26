@@ -3,13 +3,13 @@ namespace DramTester.App;
 internal sealed partial class Shell
 {
     readonly TextBox query = Edit("", "Oznaczenie, ID, producent, data…");
-    readonly ComboBox sort = Pick(["Najnowsze", "Najstarsze", "Najwięcej błędów", "Oznaczenie"]), filter = Pick(["Wszystkie", "PASS", "FAIL", "ABORTED", "FAULT"]);
+    readonly ComboBox sort = Pick(["Najnowsze", "Najstarsze", "Najwięcej błędów", "Oznaczenie"]), filter = Pick(["Wszystkie", "PASS", "FAIL", "ABORTED", "FAULT", "LAB", "STRESS", "RET", "EXP"]);
     readonly ListBox history = new() { Background = Black };
     readonly TextBlock details = Note("Wybierz sesję po lewej."), comparison = Note("", Mint), historyCount = T("", 13, Muted);
     readonly MemoryMap historical = new(false);
     Session? selected, baseline;
     List<HistoryItem> historyItems = [];
-    const string HistoryColumns = "140,*,64,88,108";
+    const string HistoryColumns = "140,*,64,132,108";
     Control HistoryPage()
     {
         resources.Add(historical);
@@ -46,7 +46,8 @@ internal sealed partial class Shell
     async Task LoadHistory()
     {
         IEnumerable<HistoryItem> all = await Device.History.ListAsync(query.Text ?? "");
-        if (filter.SelectedIndex > 0) all = all.Where(i => i.Result == (string?)filter.SelectedItem);
+        if (filter.SelectedIndex > 0) all = all.Where(i => filter.SelectedItem is string key &&
+            (i.Result==key || i.Result.StartsWith(key+" / ") || i.Result.EndsWith(" / "+key)));
         historyItems = (sort.SelectedIndex switch { 1 => all.OrderBy(i => i.Started), 2 => all.OrderByDescending(i => i.Errors), 3 => all.OrderBy(i => i.Marking), _ => all }).ToList();
         history.ItemsSource = historyItems;
         historyCount.Text = historyItems.Count == 0 ? "Brak sesji spełniających kryteria." : $"Znaleziono: {historyItems.Count}";
@@ -56,7 +57,7 @@ internal sealed partial class Shell
         selected = await Device.History.GetAsync(id);
         var s = selected.Result; var c = selected.Config;
         details.Text = $"{selected.Started.LocalDateTime:g}   •   {c.Manufacturer} {c.Marking}   •   ID {c.Identifier}   •   {c.DateCode}\n" +
-        $"{s.State.ToString().ToUpperInvariant()}   •   {c.Suite}   •   {s.Seconds:F2} s   •   {(s.Complete ? "pełny" : "niepełny")}   •   {c.Timing.Speed} ns\n" +
+        $"{c.ResultLabel(s)}   •   {c.Suite}   •   {s.Seconds:F2} s   •   {(s.Complete ? "pełny" : "niepełny")}   •   {c.Timing.Speed} ns\n" +
         $"Błędy: {s.Errors:N0}   /   bity: {s.Bits:N0}   /   adresy: {s.Unique:N0}   /   utracone: {s.Dropped:N0}\n" +
         $"DQ0–3: {string.Join(" / ", s.Dq)}   •   {selected.Firmware}   •   {selected.Build}\n{c.Comment}";
         details.Foreground = s.State == DeviceState.Fail ? Red : Ink;
@@ -71,6 +72,7 @@ internal sealed partial class Shell
     readonly string[] labels = ["Model FPGA", "Płytka", "Firmware", "Protokół", "Build ID", "Referencja", "PLL", "Rozdzielczość", "LOCK", "DUT • sterowanie", "TX / RX", "CRC / framing", "FIFO • odrzucone", "Refresh / spóźnienia"];
     readonly TextBlock[] values = Enumerable.Range(0, 14).Select(_ => T("", 14, Ink, true, true)).ToArray();
     readonly CheckBox ledReady = Check("READY"), ledPass = Check("PASS"), ledFail = Check("FAIL");
+    readonly TextBlock supervisor=Note("");
     readonly TextBlock capabilities = T("", 13, Muted, false, true);
     Task ManualLeds() => Device.LedAsync(true, ledReady.IsChecked == true, ledPass.IsChecked == true, ledFail.IsChecked == true);
     Task AutoLeds() => Device.LedAsync(false, false, false, false);
@@ -95,7 +97,7 @@ internal sealed partial class Shell
             Divider(), Peers(Pair("ADRES • HEX", cell), Pair("DANE • HEX 0–F", data)),
             Peers(Btn("Odczytaj", () => Run(async () => cellResult.Text = $"0x{cell.Hex():X4}   →   {(await Device.ReadAsync(cell.Hex())):X}")), Btn("Zapisz", () => Run(() => Device.WriteAsync(cell.Hex(), data.Hex()), "Wykonano zapis"))),
             cellResult, Btn("Testuj ten adres w pętli", () => RunLoop()), Divider(),
-            T("Możliwości", 16, Ink, true), capabilities, Note("DTP 1   •   RAS-only   •   65 536 × 4 b\nMapa DQ   •   Retencja   •   Sweep\nUART 115200   •   8N1"),
+            T("Możliwości", 16, Ink, true), capabilities, supervisor, Note("DTP v1   •   RAS-only   •   65 536 × 4 b\nMapa DQ   •   Retencja   •   Sweep\nUART 115200   •   8N1"),
             Note(Device.Demo ? "DEMO • dane generuje symulator. Ustaw scenariusz i seed w zakładce Test. Nie otwieramy portów COM." : "Port otwierany wyłącznie po kliknięciu Połącz. Nie odłączaj DUT podczas operacji.", Device.Demo ? Lilac : Amber));
         return Col("*,*,*", Card(Scroll(info)),
             Row("Auto,*", Card(trig), Card(Scroll(auto))), Card(Scroll(io)));
@@ -114,11 +116,12 @@ internal sealed partial class Shell
     {
         if (tab != 5) return;
         var s = vm.Status;
-        deviceState.Text = vm.Connected ? s.State.ToString().ToUpperInvariant() : "OFFLINE";
+        deviceState.Text = vm.Connected ? Device.Config.ResultLabel(s) : "OFFLINE";
         deviceState.Foreground = state.Foreground;
-        capabilities.Text = vm.Connected ? $"GET_CAPABILITIES   0x{Device.Capabilities:X8}" : "—";
-        string[] v = ["GW2A-LV18PG256C8/I7","Lite Dock • PCB 1.1",Device.Firmware,"DTP 1",Device.Build,"27 MHz",
-            $"{Clock:g} MHz",$"{1000/Clock:F3} ns",s.Pll?"TAK":"NIE",s.Power?"ON":"OFF",$"{Device.Tx} / {Device.Rx}",
+        supervisor.Text=!vm.Connected?"—":$"DUT: {s.Presence} • {(s.PllLosses>0?"PLL_LOCK_LOST":"cold boot")} • przerwanie: {(s.Interrupted?"tak":"nie")}\nDQ {1000/Clock/(Device.Ddr?2:1):F3} ns • {(Device.TraceAvailable?"16 próbek":"bez śladu")}";
+        capabilities.Text = vm.Connected ? $"0x{Device.Capabilities:X8} • {(Device.Ddr?"IDDR":"SDR")} • {(Device.Streaming?"potok":"slot")}" : "—";
+        string[] v = ["GW2A-LV18PG256C8/I7","Lite Dock • PCB 1.1",Device.Firmware,Device.Streaming?"DTP 1.2":"DTP 1.1",Device.Build,"27 MHz • sekwencer",
+            $"{Clock:g} MHz",$"{1000/Clock:F3} ns",s.Pll?$"TAK • utraty {s.PllLosses}":"NIE",s.Power?"ON":"OFF",$"{Device.Tx} / {Device.Rx}",
             $"{Device.CrcErrors} / {Device.FramingErrors}",s.Dropped.ToString(),$"{s.Refreshes} / {s.Missed}"];
         for (int i = 0; i < values.Length; i++) values[i].Text = !vm.Connected && i >= 2 ? "—" : v[i];
     }

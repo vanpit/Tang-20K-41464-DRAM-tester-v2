@@ -1,5 +1,9 @@
 # Primer 20K — wyniki implementacji i wybór zegara
 
+**Aktualizacja:** [STA 2.1](V2_1_TIMING_OPTIMIZATION.md): wewnętrznie zamknięte do 243 MHz. Pliki full-*.txt dotyczą teraz 2.1; wyniki 2.0 dostępne w ebcbaea.
+
+## Archiwum 2.0 — poniższe wyniki i ograniczenia dotyczą tylko starej rewizji
+
 **Wariant podstawowy: 189 MHz (5,291 ns).** Najszybszy wariant bez naruszeń
 wewnętrznej STA: **216 MHz (4,630 ns)**, doświadczalny. Przy domyślnych
 opóźnieniach oba wykonują pełny Classic w tym samym czasie; 189 MHz daje

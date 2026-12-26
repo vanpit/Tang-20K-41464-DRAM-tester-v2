@@ -7,6 +7,29 @@ internal sealed partial class Shell
     TimingProfile profile = TimingProfile.Create(100);
     double Clock => Device.Connected ? Device.MHz : profile.MHz;
     readonly Waveform wave = new();
+    readonly CheckBox falling=Check("DDR • próbka na zboczu opadającym (+½ T)");
+    readonly TextBlock monitorInfo=Note("");
+    CheckBox? analyzerControl;
+    readonly ComboBox waveMode=Pick(["READ", "WRITE", "REFRESH", "INITIALIZATION", "READ → WRITE", "WRITE → READ", "READ → READ", "WRITE → WRITE", "R → REF → R"]);
+    void RefreshMonitor(Snapshot s)
+    {
+        falling.IsEnabled=Device.Ddr;
+        if(!Device.TraceAvailable && analyzerControl!=null)analyzerControl.IsChecked=false;
+        if(analyzerControl!=null)analyzerControl.IsEnabled=Device.TraceAvailable;
+        var t=profile.Schedule();
+        double ns=1000/profile.MHz;
+        string mode=wave.Mode!=3&&Device.Streaming&&!Device.Config.Delay4Ms&&!Device.Config.Algorithms.Contains("Retention")?$"RAS {t[5]*ns:F2} • RP {(t[5]-t[4])*ns:F2} ns • zmiana DIR +0": "Koniec PHY ≠ odstęp RAS";
+        string text=$"Plan • {mode} • DQ {(Device.Ddr?"DDR ×2":"SDR")} {ns/(Device.Ddr?2:1):F3} ns";
+        if(s.Monitor is {Count:>0} m)
+        {
+            double period=1000/Device.MHz;
+            text+=$"\n{(Device.Demo?"Model":"RTL")} • RC min/śr./maks. {m.Min*period:F2} / {m.Mean*period:F2} / {m.Max*period:F2} ns • {m.Count:N0} • dłuższe {m.Extra:N0}";
+        }
+        monitorInfo.Text=text;
+        string source=Device.Config.Algorithms.Contains("Retention")?"retencja":Device.Config.Delay4Ms?"przerwa XOR 4 ms":"potok / ewentualna pauza";
+        ToolTip.SetTip(monitorInfo,$"Sekwencer 27 MHz • zapas do CAS↑ {(t[3]-t[2]-.5*t[7])*ns:F2} ns • RAS refresh: {s.Refreshes} • {source} • spóźnienia {s.Missed} • {(profile.Calibrated?"profil kalibrowany":"tor nieskalibrowany")}");
+        if(wave.Trace!=s.Trace){wave.Trace=s.Trace;wave.InvalidateVisual();}
+    }
     readonly StackPanel rows = Stack(4);
     readonly TextBlock validity = Note(""), clockLegend = T("", 13, Muted, false, true);
     readonly ComboBox timingSpeed = Pick(["80 ns", "100 ns", "120 ns", "150 ns", "Własny"], 1);
@@ -18,8 +41,13 @@ internal sealed partial class Shell
     bool editing;
     Control TimingPage()
     {
-        var mode = Pick(["READ", "WRITE", "REFRESH", "INITIALIZATION", "READ → WRITE", "WRITE → READ"]);
-        mode.SelectionChanged += (_, _) => { wave.Mode = mode.SelectedIndex; wave.Reset(); };
+        var mode = waveMode;
+        var analyzer=Check("Analizator DQ");
+        analyzer.IsEnabled=false;
+        analyzer.IsCheckedChanged+=(_,_)=>{wave.Analyze=analyzer.IsChecked==true;wave.InvalidateVisual();};
+        analyzerControl=analyzer;
+        falling.IsCheckedChanged+=(_,_)=>{if(!editing){profile.Falling=falling.IsChecked==true;UpdateTiming(true);}};
+        mode.SelectionChanged += (_, _) => { wave.Mode = mode.SelectedIndex; wave.Reset(); RefreshMonitor(vm.Status); };
         timingSpeed.SelectionChanged += (_, _) =>
         {
             if (!editing && timingSpeed.SelectedIndex is >= 0 and < 4) SetProfile(TimingProfile.Create(TimingProfile.Speeds[timingSpeed.SelectedIndex], Clock));
@@ -57,7 +85,7 @@ internal sealed partial class Shell
                 if (editing || n.Value is not decimal d) return;
                 profile.Values[k] = (double)d; UpdateTiming(true);
             };
-            rows.Children.Add(TimingRow(T(k=="tRC"?"Koniec PHY":k=="tRP"?"RP min":k, 13, Ink, true), n, ticks, effective, delta, st));
+            rows.Children.Add(TimingRow(T(k=="tRC"?"tRC • plan":k=="tRP"?"tRP • min":k, 13, Ink, true), n, ticks, effective, delta, st));
         }
         void ChangeBudget()
         {
@@ -71,6 +99,7 @@ internal sealed partial class Shell
         foreach (var n in new[] { initCount, refreshRows, windowUs, outputNs, bufferNs, returnNs, setupNs })
             n.ValueChanged += (_, _) => ChangeBudget();
         calibrated.IsCheckedChanged += (_, _) => ChangeBudget();
+        rows.Children.Add(falling);
         rows.Children.Add(Divider());
         rows.Children.Add(Stack(8, T("Inicjalizacja i refresh", 16, Ink, true),
             Peers(Pair("Cykle RAS", initCount), Pair("Wiersze", refreshRows), Pair("Okno • µs", windowUs)),
@@ -81,8 +110,9 @@ internal sealed partial class Shell
         var validation = Scroll(validity); validation.Height = 32;
         var editor = Card(Row("Auto,*,Auto", header, new RowViewport(Scroll(rows), 4), validation));
         Grid.SetIsSharedSizeScope(editor, true);
-        var diagram = Card(Row("Auto,*,Auto,Auto,Auto", Col("*,176,64", clockLegend, mode, Btn("1:1", wave.Reset)), wave,
-            Note("Plan cyfrowy, nie pomiar. Zieleń: szacowane okno danych. Fiolet: SAMPLE. Trigger: +3 takty. Koniec PHY ≠ odstęp RAS. Narzut handshake: krok 37,037 ns."),
+        monitorInfo.Height=40;
+        var diagram = Card(Row("Auto,*,Auto,Auto,Auto", Col("*,150,160,64", clockLegend, analyzer, mode, Btn("1:1", wave.Reset)), wave,
+            monitorInfo,
             Note("Przeciągnij RAS↑, CAS↓, CAS↑ lub SAMPLE. Kółko: zoom. Przeciągnięcie tła: przesuwanie."),
             Peers(Btn("Odczytaj z urządzenia", () => Run(async () => SetProfile(await Device.ReadTimingAsync(), true))),
                 Btn("Zastosuj do urządzenia", () => Run(() => Device.ApplyAsync(ReadConfig()), "Zastosowano konfigurację"), Mint))));
@@ -98,7 +128,7 @@ internal sealed partial class Shell
             outputNs.Value = (decimal)p.FpgaOutputNs; bufferNs.Value = (decimal)p.BufferNs;
             returnNs.Value = (decimal)p.ReturnNs; setupNs.Value = (decimal)p.SetupNs; calibrated.IsChecked = p.Calibrated;
             foreach (var pair in timingFields) pair.Value.value.Value = (decimal)p.Values[pair.Key];
-            experiment.IsChecked = p.Experimental;
+            experiment.IsChecked = p.Experimental;falling.IsChecked=p.Falling;
         }
         finally { editing = false; }
         UpdateTiming(custom);
@@ -123,7 +153,7 @@ internal sealed partial class Shell
                 f.ticks.Text = r.Ticks.ToString(); f.effective.Text = r.Effective.ToString("0.##"); f.delta.Text = r.Delta.ToString("+0.##;-0.##;0");
                 f.state.Text = r.Status; f.state.Foreground = r.Status switch { "OK" => Mint, "Limit" => Muted, "EXP" => Amber, _ => Red };
             }
-            wave.Profile = profile; wave.InvalidateVisual();
+            RefreshMonitor(vm.Status);wave.Profile = profile; wave.InvalidateVisual();
         }
         finally { editing = false; }
     }
@@ -151,6 +181,8 @@ internal sealed partial class Shell
 internal sealed class Waveform : Control
 {
     public TimingProfile Profile = TimingProfile.Create(100);
+    public DqTrace? Trace;
+    public bool Analyze;
     public int Mode, Trigger = 7, WidthTicks = 2;
     public event Action<string, double>? Edit;
     double zoom = 1, pan, start, offset;
@@ -158,12 +190,13 @@ internal sealed class Waveform : Control
     static readonly string[] Names = ["RAS", "CAS", "WE", "OE", "ADDR", "DQ", "DIR", "SAMPLE", "TRIGGER"];
     double RowSize => Math.Max(20, (Bounds.Height - 95) / 9);
     double Y(int row) => 48 + row * RowSize;
+    int Cycles => Mode==8?3:Mode>=4?2:1;
     double Unit
     {
         get
         {
             var t = Profile.Schedule();
-            return Math.Max(1, Bounds.Width - 100) * zoom / Math.Max(1, (t[5] + t[6] + 1) * (Mode >= 3 ? 2 : 1));
+            return Math.Max(1, Bounds.Width - 100) * zoom / Math.Max(1, t[6] + t[5] * Cycles);
         }
     }
     double X(double tick) => 78 + Unit * (tick - pan);
@@ -172,8 +205,9 @@ internal sealed class Waveform : Control
     {
         base.Render(dc); dc.FillRectangle(Black, new Rect(Bounds.Size));
         if (Bounds.Width < 150 || Bounds.Height < 210) return;
+        if(Analyze){DrawTrace(dc);return;}
         for (int i = 0; i < Names.Length; i++) DrawText(dc, Names[i], 7, Y(i) + 2, i == 7 ? Lilac : Muted, 12);
-        var s = Profile.Schedule(); int lead = s[6], end = s[5], period = lead + end + 1;
+        var s = Profile.Schedule(); int lead = s[6], end = s[5], period = end;
         double ns = 1000 / Profile.MHz;
         using (dc.PushClip(new Rect(76, 0, Bounds.Width - 76, Bounds.Height)))
         {
@@ -184,11 +218,12 @@ internal sealed class Waveform : Control
                 if (bold && x + 44 <= Bounds.Width) { DrawText(dc, (i * ns).ToString("0.#"), x, 3); DrawText(dc, "#" + i, x, 20, Mint, 10); }
                 if (bold || Unit >= 5) dc.DrawLine(new Pen(bold ? Rule : Surface), new(x, 34), new(x, Bounds.Height - 28));
             }
-            for (int cycle = 0; cycle < (Mode >= 3 ? 2 : 1); cycle++)
+            for (int cycle = 0; cycle < Cycles; cycle++)
             {
-                bool write = Mode == 1 || Mode == 4 && cycle == 1 || Mode == 5 && cycle == 0, read = !write && Mode is not 2 and not 3;
-                int a = period * cycle, r = a + lead, c = r + s[1], sample = r + s[2], ch = r + s[3], rh = r + s[4], z = r + end;
-                void Pulse(int row, int left, int right, bool low, IBrush color)
+                bool write = Mode is 1 or 7 || Mode == 4 && cycle == 1 || Mode == 5 && cycle == 0, read = !write && Mode is not 2 and not 3 && !(Mode==8&&cycle==1);
+                int a = period * cycle, r = a + lead, c = r + s[1], ch = r + s[3], rh = r + s[4], z = a + end;
+                double sample=r+s[2]+s[7]*.5;
+                void Pulse(int row, double left, double right, bool low, IBrush color)
                 {
                     var p = new Pen(color, 1.8);
                     double y = Y(row) + (low ? 0 : 19), opposite = Y(row) + (low ? 19 : 0);
@@ -203,7 +238,7 @@ internal sealed class Waveform : Control
                     if (h - l > text.Length * 7 + 6) DrawText(dc, text, l + 5, y + 2, color);
                 }
                 Pulse(0, r, rh, true, Mint); Pulse(1, read || write ? c : a, read || write ? ch : a, true, Mint);
-                Pulse(2, write ? r - 2 : a, write ? z : a, true, Mint); Pulse(3, read ? c : a, read ? ch : a, true, Mint);
+                Pulse(2, write ? r - 3 : a, write ? z-1 : a, true, Mint); Pulse(3, read ? c : a, read ? ch : a, true, Mint);
                 Bus(4, a, read || write ? r + s[0] : z, "ROW", Amber); if (write || read) Bus(4, r + s[0], z, "COL", Amber);
                 if (read)
                 {
@@ -219,10 +254,17 @@ internal sealed class Waveform : Control
                     Bus(5, a, c, "Hi-Z", Muted); Bus(5, ch, z, "Hi-Z", Muted);
                     if (valid > c) Bus(5, c, Math.Min(valid, ch), "?", Muted);
                 }
-                else Bus(5, a, z, write ? "DIN" : "Hi-Z", write ? Mint : Muted);
+                else if(write)
+                {
+                    Bus(5,a,z-1,"DIN",Mint);
+                    Bus(5,z-1,z,"Hi-Z",Muted);
+                }
+                else Bus(5,a,z,"Hi-Z",Muted);
+                if(cycle==1 && Mode is 4 or 5)
+                    dc.DrawLine(new Pen(Amber, 1.8),new(X(a),Y(6)),new(X(a),Y(6)+19));
                 dc.DrawLine(new Pen(Amber, 1.8), new(X(a), Y(6) + (write ? 0 : 19)), new(X(z), Y(6) + (write ? 0 : 19)));
                 Pulse(7, read ? sample : a, read ? sample + 1 : a, false, Lilac);
-                int fire = Trigger switch { 1 when read || write => a, 2 when read => a, 3 when write => a, 4 when !write && !read => a, 5 => r, 6 when write || read => c, 7 when read => sample, _ => -1 };
+                double fire = Trigger switch { 1 when read || write => a, 2 when read => a, 3 when write => a, 4 when !write && !read => a, 5 => r, 6 when write || read => c, 7 when read => Math.Floor(sample), _ => -1 };
                 Pulse(8, fire < 0 ? a : fire + 3, fire < 0 ? a : Math.Min(z, fire + 3 + WidthTicks), false, Amber);
                 DrawText(dc, "tRAS", X(r) + 4, Y(0), Mint); if (read || write) DrawText(dc, "tCAS", X(c) + 4, Y(1), Mint);
                 DrawText(dc, "RP min", X(rh) + 4, Y(0) + 4, Muted);
@@ -230,6 +272,38 @@ internal sealed class Waveform : Control
             }
         }
         DrawText(dc, "ns  /  #", 6, 7);
+    }
+    void DrawTrace(DrawingContext dc)
+    {
+        if(Trace is not {} t){DrawText(dc,"Brak śladu • zakończ test z odczytem.",18,22);return;}
+        double width=(Bounds.Width-84)/16;
+        double X(int i)=>60+i*width;
+        double height=(Bounds.Height-130)/4;
+        DrawText(dc,$"DQ   0x{t.Address:X4}   •   oczekiwano {t.Expected:X}   •   krok {t.StepNs:F3} ns",15,10,Ink,14);
+        DrawText(dc,$"ns od RAS↓   •   CAS↓ {t.CasNs:F2} ns   •   fiolet: próbka nominalna",15,35,Muted);
+        for(int i=0;i<16;i++)
+        {
+            double x=X(i);
+            dc.DrawLine(new Pen(Rule),new(x,84),new(x,Bounds.Height-40));
+            if(i%Math.Max(1,Math.Ceiling(58/width))==0)DrawText(dc,$"{t.OriginNs+i*t.StepNs:F1}",x,59,Muted,11);
+            DrawText(dc,t.Samples[i].ToString("X"),x+width/2,Bounds.Height-36,Ink,12,TextAlignment.Center);
+        }
+        for(int lane=0;lane<4;lane++)
+        {
+            double y=88+lane*height;
+            DrawText(dc,$"DQ{lane}",10,y+6,Ink);
+            double Y(int i)=>y+(((t.Samples[i]>>lane)&1)==1?2:height*.45);
+            for(int i=0;i<16;i++)
+            {
+                var pen=new Pen(((t.Samples[i]^t.Expected)&(1<<lane))==0?Mint:Red,2);
+                dc.DrawLine(pen,new(X(i),Y(i)),new(X(i+1),Y(i)));
+                if(i>0)dc.DrawLine(pen,new(X(i),Y(i-1)),new(X(i),Y(i)));
+            }
+            var m=t.Inspect(lane);
+            DrawText(dc,$"pierwsza {m.First}   •   seria ≥3: {m.Stable}   •   zmian {m.Transitions}   •   zapas {m.Margin} próbek {(m.Ambiguous?" • ?":"")}",60,y+height*.56,m.Ambiguous?Amber:Muted,11);
+        }
+        double mark=X(t.Nominal);
+        dc.DrawLine(new Pen(Lilac,2),new(mark,78),new(mark,Bounds.Height-40));
     }
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
@@ -239,20 +313,22 @@ internal sealed class Waveform : Control
     }
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        if(Analyze)return;
         var p = e.GetPosition(this); var s = Profile.Schedule(); start = p.X; offset = pan;
         handle = null;
         if (Math.Abs(p.X - X(s[6] + s[4])) < 8 && Math.Abs(p.Y - Y(0) - 10) < 20) handle = "tRAS";
         else if (Math.Abs(p.X - X(s[6] + s[1])) < 8 && Math.Abs(p.Y - Y(1) - 10) < 20) handle = "tRCD";
         else if (Math.Abs(p.X - X(s[6] + s[3])) < 8 && Math.Abs(p.Y - Y(1) - 10) < 20) handle = "tCAS";
-        else if (Math.Abs(p.X - X(s[6] + s[2])) < 8 && Mode is 0 or 4) handle = "Sample";
+        else if (Math.Abs(p.X - X(s[6] + s[2] + s[7]*.5)) < 8 && Mode is 0 or 4 or 6 or 8) handle = "Sample";
         e.Pointer.Capture(this);
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         if (e.Pointer.Captured != this) return;
+        if(Analyze)return;
         var p = e.GetPosition(this); var s = Profile.Schedule();
-        if (handle == null) { pan = Math.Clamp(offset + (start - p.X) / Unit, 0, Math.Max(0, (s[5] + s[6] + 1) * (Mode >= 3 ? 2 : 1) * (1 - 1 / zoom))); InvalidateVisual(); return; }
-        double ticks = Math.Round(pan + (p.X - 78) / Unit) - s[6] - (handle == "tCAS" ? s[1] : 0);
+        if (handle == null) { pan = Math.Clamp(offset + (start - p.X) / Unit, 0, Math.Max(0, (s[5] * Cycles + s[6]) * (1 - 1 / zoom))); InvalidateVisual(); return; }
+        double ticks = Math.Round(pan + (p.X - 78) / Unit - (handle=="Sample"?s[7]*.5:0)) - s[6] - (handle == "tCAS" ? s[1] : 0);
         Edit?.Invoke(handle, Math.Clamp(ticks, 0, 240) * 1000 / Profile.MHz);
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e) => e.Pointer.Capture(null);

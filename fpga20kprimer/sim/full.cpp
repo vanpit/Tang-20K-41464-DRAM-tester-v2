@@ -12,6 +12,7 @@ struct Stats {
 };
 int main(int argc,char** argv) {
     Stats pair[4],rp,rc;
+    unsigned lastProbe=0,probeCount=0;
     unsigned last=0,rise=0,now=0,firstTest=0,probe=0,initialized=0;
     int prev=-1;
     int alg=argc>1?atoi(argv[1]):0, speed=argc>2?atoi(argv[2]):150;
@@ -57,6 +58,7 @@ int main(int argc,char** argv) {
         if(!ras&&d.ras)rise=n;
         if(cas&&!d.cas){
             if(!probe)probe=n;
+            if(d.state!=3){lastProbe=n;probeCount++;}
             if(d.state==3){
                 if(prev>=0)pair[2*prev+d.we].add(now-last);
                 prev=d.we;last=now;
@@ -76,8 +78,16 @@ int main(int argc,char** argv) {
             if(argc>1){
                 printf("grade=%d alg=%d timing=%llx init_at=%u probe_at=%u test_at=%u end=%u",speed,alg,(unsigned long long)d.timing,initialized,probe,firstTest,n);
                 auto show=[](const char* name,Stats v){if(v.count)printf(" %s=%u/%u/%.4f/%u",name,v.count,v.lo,double(v.sum)/v.count,v.hi);};
+                printf(" last_probe_cas=%u",lastProbe);
                 show("RC",rc);show("RP",rp);show("WW",pair[0]);show("WR",pair[1]);show("RW",pair[2]);show("RR",pair[3]);puts("");
             }
+            // Do not accept a faster result from a dropped operation, missed
+            // refresh or incomplete presence check. Cross-check pin timestamps.
+            if(probeCount!=48 || d.metrics[0]!=rc.lo || d.metrics[1]!=rc.hi ||
+               d.metrics[2]!=rc.count || d.metrics[3]!=unsigned(rc.sum) ||
+               d.metrics[4]!=unsigned(rc.sum>>32) || d.metrics[5]!=0 ||
+               rc.lo!=rc.hi || rc.lo!=((d.timing>>40)&255) ||
+               rc.count+1!=read+written+d.snapshot[14])return 6;
             return d.state!=7||read+written!=65536*factor||(!alg&&(read!=655360||written!=720896))||d.power||d.enabled||
                 d.snapshot[4]!=read||d.snapshot[6]!=written||max_gap>4000*MHz||d.snapshot[15];
         }

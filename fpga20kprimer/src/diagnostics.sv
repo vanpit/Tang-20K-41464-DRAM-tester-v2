@@ -14,6 +14,8 @@ module diagnostics #(parameter MULT=7)(
  reg [3:0] delta;
  reg pending;
  wire [3:0] diff=(expected^actual)&mask;
+ wire [2:0] bit_errors={2'b0,diff[0]}+diff[1]+diff[2]+diff[3];
+ wire [2:0] tail_sum={1'b0,bits[1:0]}+bit_errors;
  assign error=done&&!wr&&(|diff);
  assign dq_counts={dq[3],dq[2],dq[1],dq[0]};
  wire [191:0] detail={elapsed,sample_point,4'b0,diff,4'b0,actual,4'b0,expected,addr,phase,algo,pass_no,run_id};
@@ -41,8 +43,8 @@ module diagnostics #(parameter MULT=7)(
        saved<=addr;delta<=diff;latest<=detail;
        if(count<32)count<=count+1'b1;else if(!(&drops))drops<=drops+1'b1;
        if(!(&errors))errors<=errors+1'b1;
-       if(bits>64'hfffffffffffffffb)bits<=64'hffffffffffffffff;
-       else bits<=bits+diff[0]+diff[1]+diff[2]+diff[3];
+       if((&bits[63:2])&&tail_sum[2])bits<=64'hffffffffffffffff;
+       else bits<=bits+bit_errors;
        for(i=0;i<4;i=i+1)if(diff[i]&&!(&dq[i]))dq[i]<=dq[i]+1'b1;
      end
    end

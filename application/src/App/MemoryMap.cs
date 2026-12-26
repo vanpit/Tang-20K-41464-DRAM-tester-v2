@@ -56,13 +56,14 @@ internal sealed class MemoryMap : Control, IDisposable
         for (int i = 0; i < 65536; i++)
         {
             bool error = data.Masks[i] != 0;
-            int k = error ? (retention ? 3 : data.Hits[i] > 1 ? 2 : 1) : 0;
+            int k = error ? (retention ? 3 : data.Hits[i] > 1 ? 2 : data.Dropped > 0 || data.Hits[i] == 0 ? 4 : 1) : 0;
             if ((Filter != 0 && k != Filter) || (Channel >= 0 && (data.Masks[i] & (1 << Channel)) == 0)) k = 0;
             pixels[i] = unchecked((int)0xFF000000) | (k switch
             {
                 1 => 0xFFB454,
                 2 => 0xFF6969,
                 3 => 0xB18BFF,
+                4 => 0xFF91C4, // error known, occurrence count incomplete
                 _ => !error && data.Verified[i] != 0 ? data.Completed[i]!=0 && data.MapComplete ? 0x12665F : 0x23505B : data.Written[i]!=0 ? 0x2F425D : 0x1B2F40
             });
         }

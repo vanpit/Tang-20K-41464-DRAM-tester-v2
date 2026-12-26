@@ -33,6 +33,14 @@ public record TestConfig
     public int Pattern { get; set; } = 5;
     public static readonly string[] Available = ["XOR","MATS+","All zeros","All ones","Checkerboard","Inverse checkerboard","Walking ones","Walking zeros","Address bus","Data bus","March C-","March X","MATS++","PRBS","Retention"];
     public static readonly string[] Suites = ["QUICK","CLASSIC_V1","STANDARD","EXTENDED","BURN_IN","CHARACTERIZATION","CUSTOM","LEGACY_STRESS"];
+    public string ResultLabel(Snapshot result)
+    {
+        if(result.State!=DeviceState.Pass)return result.State.ToString().ToUpperInvariant();
+        if(SkipPresence || result.Presence!=Presence.Responding)return "LAB / UNVERIFIED";
+        if(Algorithms.Contains("Retention"))return "PASS / RET";
+        if(!Refresh || Delay4Ms)return "PASS / STRESS";
+        return Timing.Experimental?"PASS / EXP":"PASS";
+    }
     public void SelectSuite(string name)
     {
         Suite = name;
@@ -58,6 +66,8 @@ public record ErrorRecord(uint RunId, int Pass, string Algorithm, string Phase, 
 
 public record Snapshot
 {
+    public RasMonitor? Monitor { get; set; }
+    public DqTrace? Trace { get; set; }
     public Presence Presence { get; set; }
     public uint PllLosses { get; set; }
     public bool Interrupted { get; set; }
@@ -100,7 +110,7 @@ public record Snapshot
 public record Session(DateTimeOffset Started, bool Demo, TestConfig Config, Snapshot Result, string Firmware, string Build, double MHz, string Version, int Scenario);
 public record HistoryItem(long Id, DateTimeOffset Started, string Marking, string Identifier, string Result, long Errors, int Speed, double Seconds);
 public record SweepPlan(string X, double From, double To, double Step, int Runs = 1, bool Log = false,
-    string? Y = null, double YFrom = 0, double YTo = 0, double YStep = 1, int Threshold = 0, bool Recheck = false, bool Ticks = false);
+    string? Y = null, double YFrom = 0, double YTo = 0, double YStep = 1, int Threshold = 0, bool Recheck = false, bool Ticks = false, bool HalfTicks = false);
 public enum Grade { UNTESTED, INVALID, INCOMPLETE, FAIL, MARGINAL, PASS }
 public record SweepPoint(double X, double? Y, Snapshot Result, bool Accepted, bool Recheck = false,
     double Requested=0,double? RequestedY=null,double MHz=0,string Key="",int Trial=1,int Required=1,

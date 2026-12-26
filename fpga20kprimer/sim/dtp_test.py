@@ -32,7 +32,7 @@ def run(directory, stimuli, div=12, top_mhz=None):
     subprocess.run([iverilog, "-g2012", "-I", SRC, "-o", "test.vvp", *options],
                    check=True, cwd=directory)
     result = subprocess.run(["vvp", "test.vvp", "+script=stimuli.txt"], cwd=directory,
-                            text=True, capture_output=True, timeout=300)
+                            text=True, capture_output=True, timeout=600)
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)
     lines = result.stdout.splitlines()
@@ -80,6 +80,44 @@ def regression(directory):
     assert counts=="COUNTS 1 3 8 2", counts
     print(f"DTP UART: {len(expected)} replies/events verified; CRC, COBS, STOP, timeout, glitch and START replay OK")
 
+    # No operation (including a manual write) may reach the backend twice.
+    # Deliberately wrap transport sequence numbers and change owner.
+    stimuli.clear()
+    expected.clear()
+    owner = (123).to_bytes(8,"little")
+    exchange(frame(5,owner,65535)[1],5,owner,65535)
+    mutations = [(17,32),(18,8),(20,0),(32,0),(34,0),(35,0),(33,0),(65,3),(66,1),(67,4),(68,1)]
+    for token,(cmd,size) in enumerate(mutations,1):
+        key=owner+token.to_bytes(4,"little")
+        req=key+bytes([cmd])+bytes(size)
+        response=key+b"\0"+(bytes([1,0,0,0]) if cmd==32 else b"")
+        for seq in [65535,0]:
+            exchange(frame(6,req,seq)[1],6,response,seq)
+    stale=owner+bytes([1,0,0,0,32])
+    exchange(frame(6,stale,1)[1],6,bytes([2]),1,4)
+    other=(456).to_bytes(8,"little")
+    exchange(frame(5,other,2)[1],5,other,2)
+    exchange(frame(6,req,3)[1],6,bytes([2]),3,4)
+    exchange(frame(6,other+stale[8:],4)[1],6,other+bytes([1,0,0,0,0,2,0,0,0]),4)
+    got, counts=run(directory,stimuli)
+    assert got==expected and counts=="COUNTS 0 0 12 2", counts
+    print("DTP: replay of 11 mutations, sequence wrap, stale token and owner change OK")
+
+    # Maximum payload, no idle bit between frames. Independently validate the
+    # responses, then verify resynchronization with a single outstanding ping.
+    flood = [frame(4,bytes(range(64)),seq=i)[1] for i in range(32)]
+    expected = [frame(4,bytes(range(64)),seq=i,kind=2)[1] for i in range(32)]
+    paced = [x for packet in flood for x in [*packet,256]]
+    got, counts = run(directory,paced)
+    assert got==expected and counts=="COUNTS 0 0 32 0", counts
+    # Deliberately violate single-outstanding DTP: pending RX rejects a
+    # second frame. Every loss must be accounted for, never a partial reply.
+    got, counts = run(directory,[*b"".join(flood),256,256,*frame(4,b"end")[1],256])
+    assert got[-1]==frame(4,b"end",kind=2)[1], counts
+    indices=[expected.index(wire) for wire in got[:-1]]
+    assert sorted(set(indices))==indices and len(indices)==22, (counts,indices)
+    assert counts=="COUNTS 0 10 23 0", counts
+    print("DTP UART: 32/32 paced; illegal flood 22/32, 10 reported drops, recovery OK")
     # Actual nominal 189 MHz integer baud divider; separate from accelerated regression.
     ping = frame(COMMANDS["PING"], b"uart")[1]
     for divisor in [234,1641]:
@@ -92,6 +130,10 @@ def integration(directory):
     csproj = SIM / "dtp_bridge" / "Bridge.csproj"
     subprocess.run(["dotnet", "build", csproj, "-c", "Release", "--nologo"], check=True)
     bridge = ["dotnet", csproj.parent / "bin/Release/net10.0/Bridge.dll"]
+    (directory/"vectors.txt").write_bytes(subprocess.check_output([*bridge,"vectors"]))
+    subprocess.run([iverilog,"-g2012","-I",SRC,"-s","registers_tb","-o","vectors.vvp",
+                    SRC/"registers.sv",SRC/"sequence_engine.sv",SIM/"registers_tb.sv"],cwd=directory,check=True)
+    subprocess.run(["vvp","vectors.vvp","+vectors"],cwd=directory,check=True)
     lines = subprocess.check_output([*bridge, "encode"], text=True).splitlines()
     stimuli = []
     for line in lines:

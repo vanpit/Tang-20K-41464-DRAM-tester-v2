@@ -25,12 +25,17 @@ if args.audit:
     ref=root.parent/'Tang-20K-41464-DRAM-tester/Firmware/Tang 41464 dram tester/src'
     bench('audit',[ref/'dramroutines.v'])
     bench('v1_mats',sorted(ref.glob('*.v'),key=lambda f:f.name!='uart_tx_opts_pkg.v'))
-bench('registers_tb',[src/'registers.sv'])
+bench('stats_tb',[src/'diagnostics.sv'])
+bench('edges_tb',[src/'phy.sv'])
+bench('registers_tb',[src/'registers.sv',src/'sequence_engine.sv'])
 bench('sequence_tb',[src/'sequence_engine.sv'])
 run(sys.executable,sim/'dtp_test.py',*(() if args.rtl_only else ('--integration',)))
 if not args.quick:
     files=[*src.glob('*.sv'),sim/'dram41464.sv']
     bench('controller_tb',files)
+    run('vvp',root/'build/controller_tb.vvp','+matrix')
+    run('vvp',root/'build/controller_tb.vvp','+drain')
+    bench('pll_tb',[*files,sim/'dtp_top_tb.sv'])
     if not args.rtl_only:run(sys.executable,sim/'dtp_test.py','--top','189')
 if args.full:bench('controller_tb',[*src.glob('*.sv'),sim/'dram41464.sv'],['+full'])
 if not args.rtl_only:run('dotnet','test','application/tests/Tests.csproj','-c','Release')

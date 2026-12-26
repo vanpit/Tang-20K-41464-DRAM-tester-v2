@@ -1,5 +1,7 @@
 # Kalibracja toru — procedura przyszła, bez pomiarów w tej wersji
 
+**2.1** — [wiarygodność pomiaru](MEASUREMENT_ACCURACY.md). Trigger DATA_SAMPLE jest oparty na bazowym zboczu, nie uwzględnia dodatkowego półtaktu. Każdy build wymaga osobnego sprawdzenia.
+
 **Nie ma skalibrowanych opóźnień.** Pliki w [profiles](../profiles) to ogólne projekty harmonogramów 189 MHz, nie świadectwa zgodności ani parametry gwarantowane dla wszystkich producentów. Pole `Calibrated=false` jest celowe. [Model timingów](../application/src/Core/TimingProfile.cs) jest wspólny dla DEMO, diagramu i klienta urządzenia. Przed zastosowaniem sprawdź kartę dokładnego wariantu układu łącznie z sufiksem szybkości, zasilaniem, temperaturą i liczbą wierszy refresh.
 
 ## Co znaczy liczba w tabeli

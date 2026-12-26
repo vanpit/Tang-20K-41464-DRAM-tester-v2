@@ -1,4 +1,8 @@
-# 41464 DRAM Tester v2
+# 41464 DRAM Tester v2.1.0
+
+**Stan offline:** [poprawki audytu V2.0.1](docs/V2_0_1_AUDIT_FIXES.md) → [potok i analizator DQ](docs/V2_1_ARCHITECTURE.md). W symulacji autonomicznego Classic przy 189 MHz czas spadł z 851,313 do 519,371 ms. [Benchmark czterech klas](docs/V2_1_BENCHMARKS.md) · [regresja](docs/V2_1_REGRESSION.md) · [raporty P&R](docs/V2_1_TIMING_OPTIMIZATION.md) · [dokładność](docs/MEASUREMENT_ACCURACY.md).
+
+Wewnętrzna STA: 189 MHz referencyjny, 216 i 243 MHz badawcze, 270 MHz odrzucony. Krok DDR 2,646 ns przy 189 MHz nie oznacza takiej dokładności na podstawce. Domyślna kontrola DUT jest destrukcyjna również poza wybranym zakresem. Aplikacja wymaga DTP 1.1 lub nowszego, nowe funkcje DTP 1.2.
 
 **Pierwszy raz z testerem?** Otwórz [ilustrowaną instrukcję krok po kroku](docs/Instrukcja.html) w przeglądarce. Działa bez internetu. Rozdziały 1–4 pokazują pierwsze ćwiczenia w DEMO, a 7–8 połączenie z płytką i test kości.
 
@@ -13,7 +17,7 @@ PowerShell z katalogu projektu. Gotową publikację można uruchomić pierwszym 
 dotnet publish application/src/App/App.csproj -c Release -r win-x64 --self-contained true -o application/publish/win-x64
 python tools/test.py --quick
 python tools/test.py
-python fpga20kprimer/scripts/build.py --mhz 189
+python fpga20kprimer/scripts/experiment.py lokalna-proba 189
 ```
 
 Wymagania do budowy: .NET 10 SDK, Python 3.10+, OSS CAD Suite z Icarus, Gowin Education. Aplikacja self-contained nie wymaga SDK. W DEMO wybierz scenariusz i START. Bez tej flagi aplikacja nie otwiera automatycznie COM. VS Code: [zadania](.vscode/tasks.json) nie uruchamiają programatora. Kompilacja nie zmienia sprzętu. Pliki binarne i wydruki robocze pozostają lokalne poza Git.
@@ -24,7 +28,7 @@ Wymagania do budowy: .NET 10 SDK, Python 3.10+, OSS CAD Suite z Icarus, Gowin Ed
 - [Architektura](docs/ARCHITECTURE.md) · [Algorytmy](docs/TEST_ALGORITHMS.md) · [Retencja](docs/RETENTION.md)
 - [Gowin](fpga20kprimer/PrimerV2.gprj) · [Budowanie](docs/FPGA_BUILD.md) · [Analiza STA](docs/TIMING_ANALYSIS.md)
 - [Timingi DRAM](docs/DRAM_TIMINGS.md) · [Profile](profiles) · [Kalibracja](docs/CALIBRATION.md)
-- [Aplikacja](docs/APPLICATION.md) · [Klient i symulator](docs/CLIENT.md) · [DTP v1](protocol/DTP_SPEC.md)
+- [Aplikacja](docs/APPLICATION.md) · [Klient i symulator](docs/CLIENT.md) · [DTP 1.2](protocol/DTP_SPEC.md)
 - [Zasady przyszłego programowania](docs/SAFE_PROGRAMMING.md) · [Plan pierwszego uruchomienia](docs/HARDWARE_VALIDATION_PLAN.md)
 
 Nie stosować bitstreamów z naruszeniami STA. Przed pierwszym użyciem zweryfikować cel JTAG i stany bez DUT. Sprawdzić zapas amplitudy DQ po stronie 5 V U3. Dodatni slack wewnątrz FPGA nie potwierdza parametrów na podstawce.

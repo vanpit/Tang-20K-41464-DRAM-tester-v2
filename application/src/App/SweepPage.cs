@@ -4,12 +4,22 @@ internal sealed partial class Shell
 {
     readonly List<(Button start, Button stop, Control form)> sweeps = [];
     readonly List<Func<Task>> sweepActions = [];
+    ComboBox? sweepUnits;
+    bool ddrUnits;
+    void UpdateUnits()
+    {
+        if(sweepUnits==null || ddrUnits==Device.Ddr)return;
+        ddrUnits=Device.Ddr;
+        sweepUnits.ItemsSource=ddrUnits?new[]{"Nanosekundy","Takty PHY","Półtakty DDR • Sample 1D"}:new[]{"Nanosekundy","Takty PHY"};
+        sweepUnits.SelectedIndex=0;
+    }
     readonly CheckBox matrixMode = Check("Mapa 2D • druga oś");
     Control SweepPage(bool retention)
     {
         string[] axes = ["Sample", "tRCD", "tRAS", "tCAS", "tRP", "tRC"];
-        var ticks = Check("Zakres w taktach PHY");
-        string AxisName(string name)=>name=="tRC"?"Koniec PHY":name=="tRP"?"RP min":name;
+        var ticks = Pick(["Nanosekundy","Takty PHY"]);
+        if(!retention) sweepUnits=ticks;
+        string AxisName(string name)=>Device.Streaming?name:name=="tRC"?"Koniec PHY":name=="tRP"?"RP min":name;
         var x = Pick(axes); var y = Pick(axes, 1);
         CheckBox heat = retention ? Check("") : matrixMode, log = Check("Skala logarytmiczna"), recheck = Check("Sprawdź granicę ponownie", true);
         NumericUpDown a = Num(retention ? 1 : 100), b = Num(retention ? 128 : 215), step = Num(retention ? 2 : 5, 1);
@@ -31,8 +41,8 @@ internal sealed partial class Shell
         if (!retention)
         {
             controls.Children.Add(Pair("PARAMETR X", x));
-            controls.Children.Add(ticks);
-            controls.Children.Add(Note("Domyślnie ns. tRC = koniec PHY, tRP = minimum. Handshake 27 MHz wydłuża odstęp RAS.", Amber));
+            controls.Children.Add(Pair("JEDNOSTKA",ticks));
+            controls.Children.Add(Note("tRC i tRP: rzeczywisty plan RAS tylko dla ciągłego potoku. Retencja ma dodatkowe przerwy.", Amber));
         }
         controls.Children.Add(Peers(Pair("OD", a), Pair("DO", b), Pair("KROK", step)));
         if (retention)
@@ -84,6 +94,8 @@ internal sealed partial class Shell
             detail.Text = $"X {p.Requested:0.###} → {p.X:0.###} (Δ {p.Delta:0.###}) • #{p.Trial}/{p.Required}\n" +
                (p.Y != null ? $"Y {p.RequestedY:0.###} → {p.Y:0.###} • " : "") +
                $"{r.State}   •   {(r.Complete ? "pełny" : "niepełny")}\nAdresy {r.Unique:N0}   /   bity {r.Bits:N0}\nDQ0–3: {string.Join("  /  ", r.Dq)}";
+            if(r.Monitor is {Count:>0} m)
+                detail.Text += $"\nNajdłuższe RAS: {m.MaxStart} → {m.MaxEnd} ({m.Max * 1000.0 / p.MHz:0.###} ns), ponad plan: {m.Extra}";
         }
         table.SelectionChanged += (_, _) => Select(table.SelectedIndex);
         weak.IsCheckedChanged += (_, _) => Select(table.SelectedIndex);
@@ -95,6 +107,7 @@ internal sealed partial class Shell
             table.SelectedIndex = points.Count - 1;
             var valid = points.Where(t => t.Result.Complete).ToList();
             double? first = valid.Where(t => t.Result.Errors != 0).Min(t => (double?)t.X);
+            var prior=points.Select(q=>q.Verdict).ToArray();
             foreach(var group in points.GroupBy(q=>q.Key))
             {
                 var grade=Tester.Classify(group);
@@ -111,24 +124,41 @@ internal sealed partial class Shell
                 double? last=sorted.Where(q=>q.Verdict is Grade.FAIL or Grade.MARGINAL).Max(q=>(double?)q.X);
                 boundaries.Add($"{(row.Key.HasValue?$"Y {row.Key:0.##} • ":"")}min PASS {low?.ToString("0.##")??"—"} • ostatni niestabilny {last?.ToString("0.##")??"—"} • krok {p.Resolution:F3} ns");
             }
-            for(int j=0;j<lines.Count;j++)if(lines[j].Key==p.Key)lines[j]=points[j];
+            for(int j=0;j<lines.Count;j++)if(lines[j].Key==p.Key || prior[j]!=points[j].Verdict)lines[j]=points[j];
             summary.Text=retention?$"Pierwsza utrata danych: {first?.ToString("0")??"—"} ms":string.Join("\n",boundaries);
             pointInfo.Text = $"{points.Count} pkt"; graph.InvalidateVisual(); Refresh();
         });
+        (TestConfig,SweepPlan) ReadPlan()
+        {
+            var config = ReadConfig() with { Start = lo.Hex(), End = hi.Hex(), MinColumn = 0, MaxColumn = 255, Column = -1, Pattern = pat.Hex(), Continuous = false, ErrorLimit = 0 };
+            var plan = new SweepPlan(retention ? "Retention" : (string)x.SelectedItem!, a.N(), b.N(), step.N(), repeats.N(), log.IsChecked == true,
+                heat.IsChecked == true ? (string)y.SelectedItem! : null, ya.N(), yb.N(), ys.N(), threshold.N(), !retention && recheck.IsChecked == true, !retention && ticks.SelectedIndex==1,!retention && ticks.SelectedIndex==2);
+            if(plan.HalfTicks&&!Device.Ddr)throw new NotSupportedException("Wymagany IDDR");
+            if (plan.X == plan.Y) throw new ArgumentException("Osie muszą być różne.");
+            return (config,plan);
+        }
+        string DescribePlan(TestConfig config,SweepPlan plan)
+        {
+            var planned=Tester.Prepare(config,plan);
+            int valid=planned.Count(q=>!q.Point.Invalid);
+            return $"{valid} konfiguracji × {plan.Runs} = {valid*plan.Runs} prób • pominięte: {planned.Count-valid}" +
+                   (plan.Recheck ? $"\nDodatkowo do {valid*plan.Runs} prób granicznych zależnie od wyników." : "");
+        }
+        controls.Children.Add(Btn("Sprawdź plan pomiarów", () =>
+        {
+            try { var (config,plan)=ReadPlan();summary.Text=DescribePlan(config,plan); }
+            catch(Exception e){summary.Text=e.Message;}
+        }));
         async Task Begin()
         {
             if (!vm.Connected || vm.Sweep != null || vm.Status.Active || vm.Busy) return;
             try
             {
-                var config = ReadConfig() with { Start = lo.Hex(), End = hi.Hex(), MinColumn = 0, MaxColumn = 255, Column = -1, Pattern = pat.Hex(), Continuous = false, ErrorLimit = 0 };
-                var plan = new SweepPlan(retention ? "Retention" : (string)x.SelectedItem!, a.N(), b.N(), step.N(), repeats.N(), log.IsChecked == true,
-                    heat.IsChecked == true ? (string)y.SelectedItem! : null, ya.N(), yb.N(), ys.N(), threshold.N(), !retention && recheck.IsChecked == true, !retention && ticks.IsChecked==true);
-                if (plan.X == plan.Y) throw new ArgumentException("Osie muszą być różne.");
+                var (config,plan)=ReadPlan();
                 vm.Sweep = new(); vm.Say("Trwa seria pomiarowa…"); Refresh();
                 graph.XLabel = retention ? "Retencja [ms]" : AxisName(plan.X) + " [ns]"; graph.YLabel = plan.Y == null ? "Błędy" : AxisName(plan.Y) + " [ns]";
                 lines.Clear(); points.Clear(); graph.InvalidateVisual(); map.Update(new());
-                var planned=Tester.Prepare(config,plan);
-                summary.Text=$"{planned.Count(q=>!q.Point.Invalid)*plan.Runs} prób + weryfikacja granic";
+                summary.Text=DescribePlan(config,plan);
                 await Task.Yield(); detail.Text = "Oczekiwanie na wynik";
                 await Device.SweepAsync(config, plan, progressReporter, vm.Sweep.Token);
                 vm.Say("Seria zakończona.");
@@ -150,8 +180,8 @@ internal sealed partial class Shell
             if (points.Count == 0) throw new InvalidOperationException("Brak punktów pomiarowych.");
             if (await PathFor(retention ? "retencja" : "charakterystyka", ext) is string path) await HistoryStore.ExportAsync(path, points);
         }
-        var summaryArea = Scroll(summary); summaryArea.Height = 40;
-        var detailArea = Scroll(detail); detailArea.Height = 76;
+        var summaryArea = Scroll(summary); summaryArea.Height = 60;
+        var detailArea = Scroll(detail); detailArea.Height = 116;
         weakInfo.Height = retention ? 20 : 0;
         weakInfo.IsVisible = retention;
         return Col("328,*,328",

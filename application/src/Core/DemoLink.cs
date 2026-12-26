@@ -26,9 +26,11 @@ internal sealed class DemoBoard
     uint id;
     long expiry;
     byte[] rawConfig=Payload.Config(new());
+    byte[]? runConfig,runTiming;
     ulong owner;
     uint accepted;
     Frame? cached;
+    byte lastCommand;
     public Frame Execute(Frame r)
     {
         if(r.Type==1 && r.Command==5 && r.Payload.Length==8 && ReadUInt64LittleEndian(r.Payload)!=0)
@@ -37,17 +39,22 @@ internal sealed class DemoBoard
             if(next!=owner){owner=next;accepted=0;cached=null;lastSequence=null;}
             return r with { Type=2 };
         }
-        if(r.Command!=6)return Plain(r);
+        if(r.Command!=6)
+        {
+            if(owner!=0 && Mutates(r.Command))return new(4,r.Command,r.Sequence,[6]);
+            return Plain(r);
+        }
         var b=r.Payload;
         if(r.Type!=1 || b.Length is <13 or >45 || owner==0 || owner!=ReadUInt64LittleEndian(b))return new(4,6,r.Sequence,[2]);
         uint key=ReadUInt32LittleEndian(b.AsSpan(8));
-        if(key==0||key<accepted)return new(4,6,r.Sequence,[2]);
+        if(key==0||key<accepted||!Mutates(b[12])||key==accepted&&b[12]!=lastCommand)return new(4,6,r.Sequence,[2]);
         if(key==accepted)return cached! with { Sequence=r.Sequence };
         lastSequence=null;
         var response=Plain(new(1,b[12],r.Sequence,b[13..]));
-        accepted=key;
+        accepted=key;lastCommand=b[12];
         return cached=new(2,6,r.Sequence,[..b[..12],..response.Type==2?(byte[])[0,..response.Payload]:response.Payload]);
     }
+    static bool Mutates(byte cmd)=>cmd is SET_CONFIG or SET_TIMINGS or VALIDATE_CONFIG or START_TEST or STOP_TEST or PAUSE_TEST or RESUME_TEST or SET_POWER or WRITE_CELL or SET_TRIGGER or SET_LED;
     Frame Plain(Frame r)
     {
         if (r.Type!=1) return new(4,r.Command,r.Sequence,[4]);
@@ -74,10 +81,32 @@ internal sealed class DemoBoard
         {
             case HELLO: case GET_DEVICE_INFO:
                 response=new byte[16]; "DTP1"u8.CopyTo(response);
-                WriteUInt16LittleEndian(response.AsSpan(4),(ushort)MHz);response[7]=2;response[6]=1;
-                WriteUInt32LittleEndian(response.AsSpan(8),200100);return response;
-            case GET_CAPABILITIES: return BitConverter.GetBytes(0x7ffff);
-            case 0x26:return [..rawConfig,..timing];
+                WriteUInt16LittleEndian(response.AsSpan(4),(ushort)MHz);response[7]=2;response[6]=16;
+                WriteUInt32LittleEndian(response.AsSpan(8),210031);return response;
+            case GET_CAPABILITIES: return BitConverter.GetBytes(0x3fffff);
+            case 0x27:
+                response=new byte[Tester.MetricsBytes];
+                WriteUInt32LittleEndian(response.AsSpan(24),Status.RunId);
+                if(run!=null && Status.Reads!=0 && runTiming!=null && runConfig!=null)
+                {
+                    var active=Payload.ReadConfig(runConfig,MHz);
+                    uint intervals=(uint)Math.Clamp(Status.Reads+Status.Writes-1,0,uint.MaxValue);
+                    WriteUInt32LittleEndian(response,runTiming[5]);
+                    uint max=runTiming[5];
+                    if(active.Algorithms.Contains("Retention")){max+=(uint)(active.RetentionMs*MHz*1000);response[20]=1;}
+                    WriteUInt32LittleEndian(response.AsSpan(4),max);
+                    WriteUInt32LittleEndian(response.AsSpan(48),max);
+                    WriteUInt32LittleEndian(response.AsSpan(8),intervals);
+                    WriteUInt64LittleEndian(response.AsSpan(12),(ulong)intervals*runTiming[5]+max-runTiming[5]);
+                    for(int i=0;i<16;i++)
+                    {
+                        int value=i<5?15-run.LastExpected:run.LastActual;
+                        response[32+i/2]|=(byte)(value<<(i%2*4));
+                    }
+                    WriteUInt32LittleEndian(response.AsSpan(40),(uint)(0x100000|run.LastRead<<4|run.LastExpected));
+                }
+                return response;
+            case 0x26:return [..(runConfig??rawConfig),..(runTiming??timing)];
             case 0x25:return new byte[8];
             case PING: return p;
             case SET_CONFIG:
@@ -95,6 +124,7 @@ internal sealed class DemoBoard
                 LedMask=p[0]; return [];
             case START_TEST:
                 Check();
+                runConfig=[..rawConfig];runTiming=[..timing];
                 run=new Simulation(Custom??config,Scenario,++id,Fast);
                 lastSequence=r.Sequence;expiry=0;
                 Corrupt=Scenario==11;Disconnect=Scenario==10;

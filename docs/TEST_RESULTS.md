@@ -1,5 +1,9 @@
 # Weryfikacja offline — 26.12.2026
 
+**Aktualizacja:** [Regresja 2.1](V2_1_REGRESSION.md) i [wyniki A](V2_0_1_AUDIT_FIXES.md). Testy X/Z nie wymuszają już STOP; istnieje kontrola odpowiedzi DUT i cyfrowe próbkowanie DDR.
+
+## Archiwum 2.0 — poniższe wyniki i ograniczenia dotyczą tylko starej rewizji
+
 Windows x64, Icarus 14.0 devel, Verilator 5.055 devel, .NET SDK 10.0.404, Gowin Education 1.9.11.03. Bez programowania, otwarcia COM, resetu ani testów fizycznych. Nie utożsamiać stanu symulatora z pomiarem.
 
 | Zakres | Wynik |

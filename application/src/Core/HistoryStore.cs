@@ -49,12 +49,12 @@ public sealed class HistoryStore(bool demo, string? folder = null)
         cmd.Parameters.AddWithValue("$time",session.Started.ToUniversalTime().ToString("O"));
         cmd.Parameters.AddWithValue("$name",config.Marking);
         cmd.Parameters.AddWithValue("$id",config.Identifier);
-        cmd.Parameters.AddWithValue("$result",session.Result.State.ToString().ToUpperInvariant());
+        cmd.Parameters.AddWithValue("$result",session.Config.ResultLabel(session.Result));
         cmd.Parameters.AddWithValue("$errors",session.Result.Errors);
         cmd.Parameters.AddWithValue("$speed",config.Timing.Speed);
         cmd.Parameters.AddWithValue("$seconds",session.Result.Seconds);
         cmd.Parameters.AddWithValue("$text",string.Join(" ",config.Marking,config.Identifier,config.Manufacturer,
-            config.DateCode,config.Comment,config.Suite,session.Result.State,config.Timing.Speed,session.Started.ToString("yyyy-MM-dd")).ToUpperInvariant());
+            config.DateCode,config.Comment,config.Suite,session.Config.ResultLabel(session.Result),config.Timing.Speed,session.Started.ToString("yyyy-MM-dd")).ToUpperInvariant());
         cmd.Parameters.AddWithValue("$data",buffer.ToArray());
         return (long)cmd.ExecuteScalar()!;
     });
@@ -92,10 +92,10 @@ public sealed class HistoryStore(bool demo, string? folder = null)
         if (!path.EndsWith(".csv",StringComparison.OrdinalIgnoreCase)) { JsonSerializer.Serialize(file,session,Options); return; }
         using var writer=new StreamWriter(file,new UTF8Encoding(true));
         var s=session.Result; var c=session.Config;
-        writer.WriteLine("demo;started;manufacturer;marking;date_code;id;comment;suite;ns;run_id;result;seconds;reads;writes;errors;bits;unique;dq0;dq1;dq2;dq3;dropped;complete;firmware;build;MHz;seed;scenario");
+        writer.WriteLine("demo;started;manufacturer;marking;date_code;id;comment;suite;ns;run_id;result;seconds;reads;writes;errors;bits;unique;dq0;dq1;dq2;dq3;dropped;complete;firmware;build;MHz;seed;scenario;presence;pll_losses;map_complete");
         writer.WriteLine(Csv(session.Demo,session.Started.ToString("O"),c.Manufacturer,c.Marking,c.DateCode,c.Identifier,c.Comment,c.Suite,c.Timing.Speed,
-            s.RunId,s.State,s.Seconds,s.Reads,s.Writes,s.Errors,s.Bits,s.Unique,s.Dq[0],s.Dq[1],s.Dq[2],s.Dq[3],s.Dropped,s.Complete,
-            session.Firmware,session.Build,session.MHz,c.Seed,session.Scenario));
+            s.RunId,c.ResultLabel(s),s.Seconds,s.Reads,s.Writes,s.Errors,s.Bits,s.Unique,s.Dq[0],s.Dq[1],s.Dq[2],s.Dq[3],s.Dropped,s.Complete,
+            session.Firmware,session.Build,session.MHz,c.Seed,session.Scenario,s.Presence,s.PllLosses,s.MapComplete));
         writer.WriteLine("address;row;column;mask;hits_min");
         for (int i=0;i<s.Masks.Length;i++) if (s.Masks[i]!=0) writer.WriteLine(Csv(i,i>>8,i&255,s.Masks[i],s.Hits[i]));
         writer.WriteLine("run_id;pass;algorithm;phase;address;expected;actual;mask;seconds;sample_ticks");
@@ -109,11 +109,11 @@ public sealed class HistoryStore(bool demo, string? folder = null)
             using var file=File.Create(path);
             if (!path.EndsWith(".csv",StringComparison.OrdinalIgnoreCase)) { JsonSerializer.Serialize(file,copy,Options); return; }
             using var writer=new StreamWriter(file,new UTF8Encoding(true));
-            writer.WriteLine("x;y;requested_x;requested_y;delta_x;delta_y;ticks_x;ticks_y;MHz;schedule;key;trial;required;verdict;pass;recheck;run_id;state;complete;errors;bits;unique;dq0;dq1;dq2;dq3");
+            writer.WriteLine("x;y;requested_x;requested_y;delta_x;delta_y;ticks_x;ticks_y;MHz;schedule;key;trial;required;verdict;pass;recheck;run_id;state;complete;errors;bits;unique;dq0;dq1;dq2;dq3;resolution;ras_max_start;ras_max_end;ras_max_ticks;ras_extra");
             foreach(var p in copy)
             {
                 var s=p.Result;
-                writer.WriteLine(Csv(p.X,p.Y,p.Requested,p.RequestedY,p.Delta,p.DeltaY,p.Ticks,p.TicksY,p.MHz,p.Schedule,p.Key,p.Trial,p.Required,p.Verdict,p.Accepted,p.Recheck,s.RunId,s.State,s.Complete,s.Errors,s.Bits,s.Unique,s.Dq[0],s.Dq[1],s.Dq[2],s.Dq[3]));
+                writer.WriteLine(Csv(p.X,p.Y,p.Requested,p.RequestedY,p.Delta,p.DeltaY,p.Ticks,p.TicksY,p.MHz,p.Schedule,p.Key,p.Trial,p.Required,p.Verdict,p.Accepted,p.Recheck,s.RunId,s.State,s.Complete,s.Errors,s.Bits,s.Unique,s.Dq[0],s.Dq[1],s.Dq[2],s.Dq[3],p.Resolution,s.Monitor?.MaxStart,s.Monitor?.MaxEnd,s.Monitor?.Max,s.Monitor?.Extra));
             }
         });
     }

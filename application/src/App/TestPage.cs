@@ -91,12 +91,12 @@ internal sealed partial class Shell
         var summary = Card(Stack(8, Col("*,160", algorithm, Right(state)), Col("*,96", phase, Right(percent)),
             progress, Col("*,144,112", pass, Right(eta), Right(elapsed))));
         var filters = Pick(["DQ0–3", "DQ0", "DQ1", "DQ2", "DQ3"]);
-        var kind = Pick(["Wszystkie", "Pojedyncze", "Powtarzalne", "Retencja"]);
+        var kind = Pick(["Wszystkie", "Pojedyncze", "Powtarzalne", "Retencja", "Nieznane"]);
         filters.SelectionChanged += (_, _) => { liveMap.Channel = filters.SelectedIndex - 1; liveMap.Repaint(); };
         kind.SelectionChanged += (_, _) => { liveMap.Filter = kind.SelectedIndex; liveMap.Repaint(); };
         liveMap.Hover += s => hover.Text = s; liveMap.ActionRequested += MapAction;
         var mapBar = Col("*,104,144,64", T("Mapa  256 × 256", 16, Ink, true), filters, kind, Btn("1:1", liveMap.Reset));
-        var legend = Line(12, T("■  Brak", 12, Muted), T("■  OK", 12, Brush.Parse("#27A79B")), T("■  Teraz", 12, Mint), T("■  Błąd", 12, Amber), T("■  Powtórny", 12, Red), T("■  Retencja", 12, Lilac));
+        var legend = Line(12, T("■  Brak", 12, Muted), T("■  OK", 12, Brush.Parse("#27A79B")), T("■  Teraz", 12, Mint), T("■  Błąd", 12, Amber), T("■  Powtórny", 12, Red), T("■  Retencja", 12, Lilac), T("■  ≥1", 12, Brush.Parse("#FF91C4")));
         legend.HorizontalAlignment = H.Center; hover.HorizontalAlignment = H.Center;
         var map = Card(Row("Auto,*,Auto,Auto", mapBar, liveMap, legend, hover), 16);
         errorInfo.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -216,9 +216,8 @@ internal sealed partial class Shell
         pause.Content = s.State == DeviceState.Paused ? "WZNÓW" : "PAUZA";
         pause.IsEnabled = vm.Connected && vm.Sweep == null && !Device.Config.Delay4Ms && !Device.Config.Algorithms.Contains("Retention")
             && s.State is DeviceState.Running or DeviceState.Paused;
-        state.Text = vm.Connected ? s.State.ToString().ToUpperInvariant() : "OFFLINE";
-        if(s.State==DeviceState.Pass && s.Presence!=Presence.Responding)state.Text="LAB • BEZ KONTROLI";
-        state.Foreground = !vm.Connected ? Muted : s.State switch { DeviceState.Fail or DeviceState.Fault => Red, DeviceState.Aborted or DeviceState.Paused => Amber, _ => Mint };
+        state.Text = vm.Connected ? Device.Config.ResultLabel(s) : "OFFLINE";
+        state.Foreground = !vm.Connected ? Muted : s.State switch { DeviceState.Fail or DeviceState.Fault => Red, DeviceState.Pass when s.Presence!=Presence.Responding => Amber, DeviceState.Aborted or DeviceState.Paused => Amber, _ => Mint };
         algorithm.Text = string.IsNullOrEmpty(s.Algorithm) ? "Przebieg testu" : s.Algorithm;
         phase.Text = s.State == DeviceState.Fault ? s.Message : s.Phase.Length == 0 ? "Oczekiwanie na test" : $"{(s.Reverse ? "↓" : "↑")}   {s.Phase}   •   0x{s.Address:X4}";
         phase.TextTrimming = TextTrimming.CharacterEllipsis; if(s.RunId!=0) phase.Text=$"{s.Presence} • {phase.Text}";

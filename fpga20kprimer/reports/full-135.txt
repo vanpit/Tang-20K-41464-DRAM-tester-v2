@@ -1,1 +1,1 @@
-135 MHz state=7 read=655360 written=720896 refresh=67843 max_row_us=3413.852 op_ns=629.630 suite_ms=907.336667
+135 MHz state=7 read=655360 written=720896 refresh=40941 max_row_us=3413.511 op_ns=385.185 suite_ms=548.669593

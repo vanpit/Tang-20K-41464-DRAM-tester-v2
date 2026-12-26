@@ -4,6 +4,7 @@ public record TimingProfile
 {
     public int Speed { get; set; }
     public double MHz { get; set; } = 189;
+    public bool Falling { get; set; }
     public bool Experimental { get; set; }
     public Dictionary<string,double> Values { get; set; } = [];
     public int RowsToRefresh { get; set; } = 256;
@@ -55,7 +56,7 @@ public record TimingProfile
         int casRise = cas + T("tCAS");
         int rasRise = T("tRAS");
         int end = Math.Max(T("tRC"),rasRise + Math.Max(T("tRP"),T("Turnaround")));
-        return [Clamp(col),Clamp(cas),Clamp(sample),Clamp(casRise),Clamp(rasRise),Clamp(end),Clamp(T("tASR")),0];
+        return [Clamp(col),Clamp(cas),Clamp(sample),Clamp(casRise),Clamp(rasRise),Clamp(end),Clamp(T("tASR")),(byte)(Falling?1:0)];
         static byte Clamp(int v) => (byte)Math.Clamp(v,0,255);
     }
     public string[] Validate()
@@ -68,14 +69,14 @@ public record TimingProfile
         List<string> errors = [];
         var s = Schedule();
         if (s[6]<Ticks(40) || s[6]>32 || s[0]<Ticks(25) || s[0]>32 || s[1] < s[0]+Math.Max(Ticks(15),T("tASC")) ||
-            s[2] < s[1]+3 || s[3] < s[2]+3 || s[4] < s[3]+3 || s[5] < s[4]+Ticks(115) || s.Any(v=>v>240))
+            s[2] < s[1]+3 || s[3] < s[2]+3+s[7] || s[4] < s[3]+3 || s[5] < s[4]+Math.Max(Ticks(115),s[6]+Ticks(40)+1) || s.Any(v=>v>240))
             errors.Add("Kolejność zboczy lub minimalne odstępy PHY");
         if (s[5]-s[4] < T("tOFF") || s[3]-s[1] < Math.Max(Math.Max(T("tCAH"),T("tWP")),T("tDH")) ||
             s[4]-s[3] < T("tWR") || s[6]+s[1] < T("tDS")) errors.Add("Setup / hold / recovery");
         if (!Experimental && s[2] < MinimumSample()) errors.Add("Sample przed gwarantowanym oknem danych");
         if (Ticks(Values["Refresh"],true) is < 500 or > 65535 || WindowUs is <= 0 or > 4000 ||
             RowsToRefresh is < 1 or > 256 || !Experimental && RowsToRefresh!=256 ||
-            Ticks(Values["Refresh"],true)*RowsToRefresh+320 > WindowUs*MHz) errors.Add("Refresh przekracza okno");
+            Ticks(Values["Refresh"],true)*RowsToRefresh+Math.Max(320,2*s[5]+40) > WindowUs*MHz) errors.Add("Refresh przekracza okno");
         if (InitCycles is < 8 or > 255 || Values["Stabilization"]<250000 || Values["Startup"]<200000)
             errors.Add("Zbyt krótka inicjalizacja");
         return errors.ToArray();
@@ -92,7 +93,7 @@ public record TimingProfile
                 "Stabilization" or "Startup" => Ticks(Math.Ceiling(pair.Value/1000)*1000),
                 _ => Ticks(pair.Value)
             };
-            var effective = ticks*1000/MHz;
+            var effective = (ticks+(pair.Key=="Sample"&&Falling?.5:0))*1000/MHz;
             bool constraint = pair.Key is "tRAC" or "tCAC" or "tAA" or "tOE" or "tASC" or "tCAH" or "tWP" or "tDS" or "tDH" or "tOFF" or "tWR";
             return new TimingRow(pair.Key,pair.Value,ticks,effective,effective-pair.Value,
                 issues.Length>0 ? "Sprawdź" : constraint ? "Limit" : Experimental ? "EXP" : "OK");
@@ -102,7 +103,7 @@ public record TimingProfile
     {
         if (s.Length != 8) throw new InvalidDataException("Długość harmonogramu");
         double t = 1000/MHz;
-        Values["tRAH"]=s[0]*t; Values["tRCD"]=s[1]*t; Values["Sample"]=s[2]*t;
+        Falling=s[7]==1;Values["tRAH"]=s[0]*t; Values["tRCD"]=s[1]*t; Values["Sample"]=s[2]*t;
         Values["tCAS"]=(s[3]-s[1])*t; Values["tRAS"]=s[4]*t; Values["tRC"]=s[5]*t;
         Values["tRP"]=Values["Turnaround"]=(s[5]-s[4])*t; Values["tASR"]=s[6]*t;
     }

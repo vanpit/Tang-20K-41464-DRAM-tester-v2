@@ -249,7 +249,7 @@ internal sealed partial class Shell : Window
         connect.IsEnabled = vm.Sweep == null;
         connection.Text = on ? "●  Połączono" : "○  Rozłączono"; connection.Foreground = on ? Mint : Muted;
         firmware.Text = on ? "FW " + Device.Firmware : "";
-        status.Text = on ? $"PLL {(s.Pll ? "LOCK" : "   —")}  {Device.MHz:g} MHz   •   DUT ster. {(s.Power ? " ON" : "OFF")}   •   {Device.Config.Timing.Speed,3} ns   •   DTP 1   •   CRC {Device.CrcErrors}" : "OFFLINE   •   Brak danych urządzenia";
+        status.Text = on ? $"PLL {(s.Pll ? "LOCK" : "   —")}  {Device.MHz:g} MHz   •   DUT ster. {(s.Power ? " ON" : "OFF")}   •   {Device.Config.Timing.Speed,3} ns   •   DTP {(Device.Streaming?"1.2":"1.1")}   •   CRC {Device.CrcErrors}" : "OFFLINE   •   Brak danych urządzenia";
         foreach (var sweep in sweeps)
         {
             sweep.start.IsEnabled = on && !s.Active && vm.Sweep == null;
@@ -257,7 +257,7 @@ internal sealed partial class Shell : Window
             sweep.form.IsEnabled = vm.Sweep == null;
         }
         UpdateTest(s);
-        UpdateDevice();
+        UpdateDevice();RefreshMonitor(s);UpdateUnits();
     }
     async Task<string?> PathFor(string stem, string extension)
     {

@@ -13,6 +13,8 @@ public class AuditTests
         var p=new SweepPoint(10,null,new(){Complete=true},true);
         Assert.Equal(Grade.MARGINAL,Tester.Classify([p,p with {Accepted=false,Recheck=true}]));
         Assert.Equal(Grade.INCOMPLETE,Tester.Classify([p with {Required=2}]));
+        var two=p with {Required=2};
+        Assert.Equal(Grade.INCOMPLETE,Tester.Classify([two,two with {Trial=2},two with {Recheck=true}]));
     }
     [Theory,InlineData(false),InlineData(true)]
     public void XorPrefix(bool reverse)
@@ -32,6 +34,49 @@ public class AuditTests
         Assert.False(s.Complete);Assert.Equal(1,s.Completed[5]);Assert.Equal(0,s.Completed[4]);
         s.Writes=12;s.Reads=8;Tester.Reconstruct(c,s);Assert.True(s.Complete);
         s.Reads--;s.Writes++;Tester.Reconstruct(c,s);Assert.False(s.Complete);
+    }
+    [Theory,InlineData(14,"All ones"),InlineData(15,"All zeros"),InlineData(16,"All ones")]
+    public async Task SilentBusNeverPasses(int scenario,string algorithm)
+    {
+        var temp=Directory.CreateTempSubdirectory();
+        try
+        {
+            await using var t=new Tester(true,temp.FullName){Scenario=scenario,Fast=true};
+            await t.ConnectAsync();
+            var c=new TestConfig{Algorithms=[algorithm],End=3};
+            await t.StartAsync(c);
+            Assert.Equal(DeviceState.Fail,t.Status.State);
+            Assert.Equal(Presence.NoResponse,t.Status.Presence);
+            Assert.Equal(0,t.Status.Errors);Assert.Equal(4,t.Status.Reads);
+            await t.StartAsync(c with {ContinueSuspect=false});
+            Assert.Equal(0,t.Status.Reads);Assert.False(t.Status.Complete);
+        }
+        finally{temp.Delete(true);}
+    }
+    [Theory,InlineData(189),InlineData(216),InlineData(243),InlineData(270)]
+    public void DdrSweepAndTrace(int mhz)
+    {
+        foreach(int speed in TimingProfile.Speeds)Assert.Empty(TimingProfile.Create(speed,mhz).Validate());
+        var settings=Tester.Prepare(new(){Timing=TimingProfile.Create(100,mhz)},new("Sample",70,73,1,HalfTicks:true));
+        Assert.Equal(4,settings.Count);Assert.All(settings,x=>Assert.False(x.Point.Invalid));
+        Assert.Equal(500.0/mhz,settings[1].Point.X-settings[0].Point.X,8);
+        var b=new byte[52];b[42]=16;b[32]=255;b[33]=255;
+        Snapshot s=new(){Reads=1};
+        Tester.DecodeMetrics(s,b,settings[1].Config.Timing,true);
+        Assert.Equal(11,s.Trace!.Nominal);Assert.Equal(4,s.Trace.Inspect(0).Stable);
+        Assert.False(s.Trace.Inspect(0).Ambiguous);
+        b[24]=2;
+        Assert.Throws<InvalidDataException>(()=>Tester.DecodeMetrics(s,b,settings[0].Config.Timing,true));
+    }
+    [Fact] public void QualifiedResults()
+    {
+        Snapshot s=new(){State=DeviceState.Pass};
+        TestConfig c=new();
+        Assert.Equal("LAB / UNVERIFIED",c.ResultLabel(s));
+        s.Presence=Presence.Responding;
+        Assert.Equal("PASS",c.ResultLabel(s));
+        Assert.Equal("PASS / RET",(c with {Algorithms=["Retention"]}).ResultLabel(s));
+        Assert.Equal("PASS / STRESS",(c with {Refresh=false}).ResultLabel(s));
     }
     [Fact] public void SessionReplayAndReboot()
     {

@@ -125,6 +125,14 @@ internal sealed partial class Shell
         // Compare actual arranged rectangles across states and tab switches, not desired sizes.
         Control[] fixedControls = [..navigation, port, baud, connect, connection, status, notice, host];
         if (tab == 0) fixedControls = [..fixedControls, start, pause, liveMap, progress, percent, elapsed, eta, pass, ..totals, ..dq, ..bars, ..speedButtons, runs, continuous, marking, suite];
+        if(tab==1 && analyzerControl!=null)
+        {
+            fixedControls=[..fixedControls,analyzerControl,wave,monitorInfo];
+            Require(Box(wave).X==Box(monitorInfo).X && Box(wave).Right==Box(monitorInfo).Right,"monitor width");
+            Require(Box(analyzerControl).Bottom<=Box(wave).Y && Box(wave).Bottom<=Box(monitorInfo).Y,"analyzer row");
+        }
+        if(tab==3 && sweepUnits!=null)
+            Require(Box(sweepUnits).Height==Box(port).Height,"sweep units height");
         foreach (var c in fixedControls)
         {
             var rect = Box(c);

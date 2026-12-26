@@ -116,6 +116,17 @@ internal sealed partial class Shell
                 await Capture(pair.Item2.ToString());
             }
             OpenPage(1); await Capture("timing-2x", 2);
+            scenario.SelectedIndex=0;
+            await Device.StartAsync(ReadConfig()); await Until(DeviceState.Pass);
+            for(int mode=4;mode<=8;mode++)
+            {
+                waveMode.SelectedIndex=mode;
+                await Capture($"cycles-{mode}");
+            }
+            waveMode.SelectedIndex=0;
+            analyzerControl!.IsChecked=true;
+            await Capture("analyzer");
+            analyzerControl.IsChecked=false;
             OpenPage(4); await Task.Delay(250); history.SelectedIndex = 0;
             await Capture("history-1.5x", 1.5);
             if (audit) await AuditMatrix(Log);

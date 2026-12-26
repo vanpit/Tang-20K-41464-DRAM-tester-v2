@@ -1,11 +1,12 @@
-module registers #(parameter MULT=7)(
+module registers #(parameter MULT=7, DDR=1, TRACE=1)(
  input clk,rst,button,request,input [7:0] cmd,input [10:0] len,input [511:0] payload,
  output reg respond,output reg [7:0] status,output reg [6:0] size,output reg [511:0] data,
  input [31:0] crc_errors,framing_errors,run_id,input [7:0] state,input [511:0] snapshot,
  input [255:0] dq_counts,input busy,error,clearing,cell_done,input [5:0] count,
  input [191:0] record,input [3:0] nibble,output reg [15:0] lookup,output reg [255:0] cfg,
- output reg [63:0] timing,output reg [31:0] trig,output reg start,manual,stop,pause,resume,cell_valid,output reg [7:0] leds,input [63:0] health);
+ output reg [63:0] timing,output reg [31:0] trig,output reg start,manual,stop,pause,resume,cell_valid,output reg [7:0] leds,input [63:0] health,input [415:0] metrics);
  `include "dtp_commands.svh"
+ localparam [31:0] BUILD_ID=210000+MULT*4+DDR*2+TRACE;
  localparam [15:0] MHZ=27*MULT;
  localparam [15:0] CADENCE=360*MULT;
  localparam [255:0] DEFAULT_CFG={24'd0,8'd15,16'd4000,16'd250,16'd2500,8'd8,8'd255,CADENCE,16'd4,32'd1,
@@ -23,9 +24,11 @@ module registers #(parameter MULT=7)(
  wire [7:0] aa=profile==0?ticks(55):profile==1?ticks(65):profile==2?ticks(75):ticks(95);
  wire [63:0] t=cmd==DTP_SET_TIMINGS&&request?payload[63:0]:edges;
  wire [7:0] col=t[7:0],cf=t[15:8],sp=t[23:16],cr=t[31:24],rr=t[39:32],ep=t[47:40],lead=t[55:48];
- wire safe=col>=ticks(25)&&col<=32&&cf>=col+ticks(15)&&sp>=cf+3&&cr>=sp+3&&rr>=cr+3&&ep>={1'b0,rr}+ticks(115)
-   &&ep<=240&&lead>=4&&lead>=ticks(40)&&lead<=32&&t[63:56]==0;
- wire valid_time=safe&&(proposed[13]||(sp>=rac+ticks(42)&&sp>={1'b0,cf}+cac+ticks(42)&&sp>=col+aa+ticks(42)));
+ wire safe=col>=ticks(25)&&col<=32&&cf>=col+ticks(15)&&sp>=cf+3&&cr>=sp+3+t[56]&&rr>=cr+3&&ep>={1'b0,rr}+ticks(115)
+   &&ep>={1'b0,rr}+lead+ticks(40)+1&&ep<=240&&lead>=4&&lead>=ticks(40)&&lead<=32&&t[63:56]<=DDR;
+ wire [31:0] guard_ticks=ep<=140?320:2*ep+40;
+ wire window_fits=proposed[159:144]*({1'b0,proposed[167:160]}+1'b1)+guard_ticks<=proposed[223:208]*MHZ;
+ wire valid_time=safe&&window_fits&&(proposed[13]||(sp>=rac+ticks(42)&&sp>={1'b0,cf}+cac+ticks(42)&&sp>=col+aa+ticks(42)));
  wire [255:0] p=payload[255:0];
  wire [31:0] span=p[159:144]*({1'b0,p[167:160]}+1'b1);
  wire valid_config=p[7:0]<=17&&p[23:16]>0&&p[23:16]<=15&&p[31:24]<=3&&
@@ -33,6 +36,8 @@ module registers #(parameter MULT=7)(
     p[95:80]!=0&&p[143:128]>=1&&p[143:128]<=1000&&p[159:144]>=500&&
     (p[13]||p[167:160]==255)&&p[175:168]>=8&&p[191:176]>=250&&p[207:192]>=200&&
     p[223:208]<=4000&&span+320<=p[223:208]*MHZ&&p[255:228]==0;
+ reg [319:0] run_config;
+ always @(posedge clk)if(start)run_config<={timing,cfg};
  reg [2:0] wait_for;
  reg [7:0] left;
  reg [10:0] expected_length;
@@ -72,11 +77,12 @@ module registers #(parameter MULT=7)(
      else if(len!=expected_length||len>64)status<=4;
      else case(cmd)
        DTP_HELLO,DTP_GET_DEVICE_INFO:begin
-         size<=16;data[127:0]<={framing_errors[15:0],crc_errors[15:0],32'd200100,16'h0201,MHZ,32'h31505444};
+         size<=16;data[127:0]<={framing_errors[15:0],crc_errors[15:0],BUILD_ID,16'h0210,MHZ,32'h31505444};
        end
-       DTP_GET_CAPABILITIES:begin size<=4;data[31:0]<=32'h7ffff;end
+       DTP_GET_CAPABILITIES:begin size<=4;data[31:0]<=32'hfffff|(DDR<<20)|(TRACE<<21);end
+       8'h27:begin size<=52;data[415:0]<=metrics;end
        8'h25:begin size<=8;data[63:0]<=health;end
-       8'h26:begin size<=40;data[319:0]<={timing,cfg};end
+       8'h26:begin size<=40;data[319:0]<=run_config;end
        DTP_PING:begin size<=len[6:0];data<=payload;end
        DTP_SET_CONFIG:if(busy)status<=1;else if(!valid_config)status<=4;else proposed<=p;
        DTP_GET_CONFIG:begin size<=32;data[255:0]<=busy?cfg:proposed;end
