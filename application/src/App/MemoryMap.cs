@@ -42,8 +42,8 @@ internal sealed class MemoryMap : Control, IDisposable
     {
         get
         {
-            double size = Math.Max(1, Math.Floor(Math.Min(Bounds.Width - 38, Bounds.Height - 27)));
-            return new Rect((Bounds.Width - size + 26) / 2, 22, size, size);
+            double size = Math.Max(1, Math.Floor(Math.Min(Bounds.Width - 40, Bounds.Height - 32)));
+            return new Rect(Math.Floor((Bounds.Width - size + 24) / 2), 24, size, size);
         }
     }
     public void Reset() { zoom = 1; originX = originY = 0; first = last = -1; InvalidateVisual(); }
@@ -130,8 +130,8 @@ internal sealed class MemoryMap : Control, IDisposable
             if (i % (Count / 4) == 0)
             {
                 int n = Math.Min(i, Count - 1);
-                DrawText(dc, (originX + n).ToString("X2"), x - 7, 1);
-                DrawText(dc, (originY + n).ToString("X2"), r.X - 24, y - 9);
+                DrawText(dc, (originX + n).ToString("X2"), x, 0, align: TextAlignment.Center);
+                DrawText(dc, (originY + n).ToString("X2"), r.X - 8, y - 8, align: TextAlignment.Right);
             }
             if (unit >= 8 || i % (Count / 8) == 0)
             {

@@ -6,8 +6,10 @@
     <SolidColorBrush x:Key="Rule">#30495E</SolidColorBrush>
     <SolidColorBrush x:Key="Mint">#59EBC4</SolidColorBrush>
     <SolidColorBrush x:Key="Foreground">#EAF3FA</SolidColorBrush>
-    <Thickness x:Key="InputPadding">10,5</Thickness>
-    <CornerRadius x:Key="ControlCornerRadius">5</CornerRadius>
+    <Thickness x:Key="InputPadding">8,4</Thickness>
+    <x:Double x:Key="FieldHeight">32</x:Double>
+    <x:Double x:Key="ActionHeight">44</x:Double>
+    <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
     <FontFamily x:Key="Body">Segoe UI</FontFamily>
   </Application.Resources>
   <Application.Styles>
@@ -17,39 +19,89 @@
       </FluentTheme.Palettes>
     </FluentTheme>
     <Style Selector="Window">
+      <Setter Property="UseLayoutRounding" Value="True"/>
       <Setter Property="Background" Value="#09141E"/>
       <Setter Property="Foreground" Value="{StaticResource Foreground}"/>
       <Setter Property="FontFamily" Value="{StaticResource Body}"/>
       <Setter Property="FontSize" Value="14"/>
     </Style>
-    <Style Selector="Button, ComboBox, TextBox, NumericUpDown">
+    <Style Selector="Button.action, ComboBox, TextBox.field, NumericUpDown">
       <Setter Property="Background" Value="{StaticResource ControlSurface}"/>
       <Setter Property="BorderBrush" Value="{StaticResource Rule}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="{StaticResource InputPadding}"/>
-      <Setter Property="MinHeight" Value="32"/>
-      <Setter Property="CornerRadius" Value="5"/>
+      <Setter Property="Height" Value="{StaticResource FieldHeight}"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}"/>
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
     </Style>
-    <Style Selector="Button">
+    <Style Selector="ComboBox">
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBox.field">
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="NumericUpDown">
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.action.primary">
+      <Setter Property="Height" Value="{StaticResource ActionHeight}"/>
+      <Setter Property="Padding" Value="4,0"/>
+      <Setter Property="FontSize" Value="14"/>
+    </Style>
+    <Style Selector="Button.action.icon">
+      <Setter Property="Padding" Value="0"/>
+    </Style>
+    <Style Selector="Button.action.nav">
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Width" Value="148"/>
+      <Setter Property="Padding" Value="8,2,8,0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="CornerRadius" Value="0"/>
+      <Setter Property="BorderThickness" Value="0,0,0,2"/>
+    </Style>
+    <Style Selector="ListBox.sheet">
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    </Style>
+    <Style Selector="ListBox.sheet ListBoxItem">
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.action">
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
-    <Style Selector="Button:pointerover /template/ ContentPresenter">
+    <Style Selector="Button.action:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="#254860"/>
       <Setter Property="Foreground" Value="White"/>
     </Style>
-    <Style Selector="Button:pressed /template/ ContentPresenter">
+    <Style Selector="Button.action:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="#317087"/>
     </Style>
-    <Style Selector="Button:disabled"><Setter Property="Opacity" Value=".55"/></Style>
-    <Style Selector="Button:focus-visible /template/ ContentPresenter">
+    <Style Selector="Button.action:disabled"><Setter Property="Opacity" Value=".55"/></Style>
+    <Style Selector="Button.action:focus-visible /template/ ContentPresenter">
       <Setter Property="BorderBrush" Value="{StaticResource Mint}"/>
     </Style>
     <Style Selector="CheckBox">
-      <Setter Property="MinHeight" Value="26"/>
-      <Setter Property="Padding" Value="8,1"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Height" Value="{StaticResource FieldHeight}"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Padding" Value="8,0,0,0"/>
+    </Style>
+    <Style Selector="Button.action.reorder, CheckBox.reorder">
+      <Setter Property="Height" Value="28"/>
     </Style>
     <Style Selector="ProgressBar">
       <Setter Property="Background" Value="#253A4A"/>

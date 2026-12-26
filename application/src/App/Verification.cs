@@ -9,6 +9,7 @@ internal sealed partial class Shell
     async Task VerifyAsync()
     {
         if (!Device.Demo || !verify) return;
+        bool audit = Environment.GetCommandLineArgs().Contains("--audit-layout");
         timer.Stop();
         Directory.CreateDirectory(CaptureFolder);
         var proc = Process.GetCurrentProcess();
@@ -21,6 +22,11 @@ internal sealed partial class Shell
         {
             Refresh();
             await Task.Delay(150);
+            if (audit && ClientSize == new Size(1440,900))
+            {
+                CheckLayout(name, Log);
+                if (tab == 0) WindowCapture.Save(this, Path.Combine(CaptureFolder, $"state-{name}.png"));
+            }
             var view = (Control)Content!;
             using var capture = new RenderTargetBitmap(new PixelSize((int)(view.Bounds.Width * scale), (int)(view.Bounds.Height * scale)), new Vector(96 * scale, 96 * scale));
             capture.Render(view);
@@ -46,7 +52,10 @@ internal sealed partial class Shell
             SetConfig(new());
             await Capture("01-ready");
             if (!vm.Connected) throw new Exception("DEMO nie połączono: " + vm.Notice);
-            await Toggle(); await Capture("02-offline"); await Toggle();
+            await Toggle(); await Capture("02-offline");
+            VerifyPortSelection();
+            Log("Port preferences: legacy settings, save/restore, missing port and refresh OK; no connection");
+            await Toggle();
             scenario.SelectedIndex = 5;
             await Device.StartAsync(ReadConfig());
             await Task.Delay(1450); await Device.PollAsync(); await Capture("03-running");
@@ -109,9 +118,31 @@ internal sealed partial class Shell
             OpenPage(1); await Capture("timing-2x", 2);
             OpenPage(4); await Task.Delay(250); history.SelectedIndex = 0;
             await Capture("history-1.5x", 1.5);
+            if (audit) await AuditMatrix(Log);
             Log($"OK {wall.Elapsed.TotalSeconds:F2}s CPU {(proc.TotalProcessorTime - cpu).TotalSeconds:F2}s peak {proc.PeakWorkingSet64}");
         }
         catch (Exception ex) { Log("ERROR " + ex); App.VerificationFailed = true; }
         finally { Close(); }
+    }
+
+    void VerifyPortSelection()
+    {
+        SetPorts(["COM3", "COM9"], null);
+        if (port.SelectedItem != null) throw new Exception("Bez preferencji zaznaczono port.");
+
+        port.SelectedItem = "COM9";
+        var saved = new Preferences(0, 0, 1440, 900, ReadConfig(), 0, preferredPort);
+        var restored = JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(saved, Json))!;
+        if (restored.Port != "COM9") throw new Exception("Nie zapisano wyboru portu.");
+        if (JsonSerializer.Deserialize<Preferences>("{}")!.Port != null)
+            throw new Exception("Stare ustawienia nie powinny zawierać preferencji portu.");
+
+        SetPorts(["COM3"], restored.Port);
+        if (port.SelectedItem != null || preferredPort != "COM9")
+            throw new Exception("Brakujący port powinien pozostać zapamiętany, ale niezaznaczony.");
+        SetPorts(["COM3", "COM9"], preferredPort);
+        if (port.SelectedItem is not "COM9" || vm.Connected)
+            throw new Exception("Odtworzenie wyboru portu powinno pozostawić aplikację rozłączoną.");
+        RefreshPorts();
     }
 }

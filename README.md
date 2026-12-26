@@ -1,5 +1,7 @@
 # 41464 DRAM Tester v2
 
+**Pierwszy raz z testerem?** Otwórz [ilustrowaną instrukcję krok po kroku](docs/Instrukcja.html) w przeglądarce. Działa bez internetu. Rozdziały 1–4 pokazują pierwsze ćwiczenia w DEMO, a 7–8 połączenie z płytką i test kości.
+
 Lokalny tester 65536 × 4 dla Tang Primer 20K, Lite Dock, PCB 1.1, ZIF DIP18. Wariant referencyjny: **189 MHz**. [Wyniki offline](docs/TEST_RESULTS.md) i [stan implementacji](docs/IMPLEMENTATION_STATUS.md). Nie wykonano testów fizycznych. Dostępy do pamięci są destrukcyjne.
 
 ## Uruchomienie bez sprzętu

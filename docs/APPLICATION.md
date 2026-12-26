@@ -1,5 +1,27 @@
 # 41464 DRAM Tester v2 • Windows x64
 
+## Audyt wyrównania — Windows, 26.12.2026
+
+Wersja Release po poprawkach: **10 332 sprawdzenia geometrii bez błędów** w tej próbie, 59/59 testów .NET. Liczba sprawdzeń zależy m.in. od liczby zrealizowanych wierszy list. Testy są lokalne i nie wymagają sprzętu.
+
+```powershell
+& '.\application\publish\win-x64\DramTester.exe' --demo --verify-ui --audit-layout
+```
+
+W katalogu `verification` przy EXE powstają `check.log`, zrzuty stanów `state-*.png` i **30 zrzutów okna Windows** `native-<rozmiar>-<dpi>dpi-<karta>.png`. Numery 0–5 odpowiadają kartom od Testu do Urządzenia. Nie mylić z odrębnymi renderami RenderTargetBitmap. Test używa osobnej bazy i okna bez ramki systemowej. Win32 WM_DPICHANGED trafia tylko do okna testowego; sprawdzane są RenderScaling i rzeczywisty rozmiar klienta, a PrintWindow zapisuje obszar klienta. Nie zmieniano DPI systemu ani nie testowano fizycznego przenoszenia między monitorami.
+
+| Obszar klienta w DIP | DPI | Zrzut w pikselach |
+|---|---:|---|
+| 1440 × 900 | 96 (100%) | 1440 × 900 |
+| 1920 × 1080 | 96 (100%) | 1920 × 1080 |
+| 1280 × 800 | 120 (125%) | 1600 × 1000 |
+| 1440 × 900 | 144 (150%) | 2160 × 1350 |
+| 1280 × 700 | 192 (200%) | 2560 × 1400 |
+
+[Audyt](../application/src/App/LayoutAudit.cs) po ułożeniu kontrolek przelicza Bounds na piksele okna. Porównuje krawędzie pól i etykiet, wysokości i szerokości grup, środki ikon i podpisów, wcięcia kart, widoczność zaznaczenia i kolumny tabel z nagłówkami. Przy nieparzystej różnicy rozmiarów środek zaokrągla się do najbliższego piksela (maks. pół piksela). W grupach równych przycisków reszta trafia do odstępów, nie do szerokości przycisku. Dodatkowe próby porównują pozycje po rozłączeniu, wznowieniu połączenia, zmianach stanu, postępu i przy długich licznikach. Błąd kończy sprawdzenie niezerowym kodem wyjścia.
+
+Wspólne style: [App.axaml](../application/src/App/App.axaml). Wysokości w DIP: 32 pola i przyciski, 44 główne akcje, 36 nawigacja, 28 kolejność algorytmów. Przy niewielkiej wysokości zawartość formularzy jest przewijana niezależnie od przycisków startu i zatrzymania.
+
 ## Budowanie i bezpieczna próba
 
 W katalogu głównym projektu, PowerShell i .NET 10 SDK:
@@ -10,7 +32,7 @@ dotnet publish application/src/App/App.csproj -c Release -r win-x64 --self-conta
 & '.\application\publish\win-x64\DramTester.exe' --demo
 ```
 
-Wersja samodzielna wymaga **całego** katalogu publikacji, nie tylko EXE. Program nie jest programatorem. W trybie DEMO nie wylicza fizycznych portów, nie otwiera ich i nie steruje żadnym sprzętem. Bez flagi startuje rozłączony, wymaga wybrania portu i kliknięcia Połącz. Obecnie 115200, 8N1. Numer COM nie identyfikuje programatora. Przygotowanie fizycznego stanowiska: [plan walidacji](HARDWARE_VALIDATION_PLAN.md).
+Wersja samodzielna wymaga **całego** katalogu publikacji, nie tylko EXE. Program nie jest programatorem. W trybie DEMO nie wylicza fizycznych portów, nie otwiera ich i nie steruje żadnym sprzętem. Bez flagi startuje rozłączony i zaznacza ostatnio wybrany port COM, jeśli jest dostępny. Gdy portu brakuje, lista pozostaje bez zaznaczenia; odświeżenie przywraca zapamiętany wybór, gdy port wróci. Połączenie zawsze wymaga kliknięcia **Połącz**. Obecnie 115200, 8N1. Numer COM nie identyfikuje programatora. Przygotowanie fizycznego stanowiska: [plan walidacji](HARDWARE_VALIDATION_PLAN.md).
 
 ## Praca
 

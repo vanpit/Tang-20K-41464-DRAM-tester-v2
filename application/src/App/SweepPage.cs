@@ -24,25 +24,44 @@ internal sealed partial class Shell
         weak.IsVisible = retention;
         var weakInfo = Note("", Lilac);
         var pointInfo = T("", 13, Muted, false, true);
-        var controls = Stack(11, T(retention ? "Retencja" : "Charakterystyka", 19, Ink, true),
+        var controls = Stack(8, T(retention ? "Retencja" : "Charakterystyka", 18, Ink, true),
             Note(retention ? "Pomiar wiersz po wierszu, bez refresh podczas przerwy. Krok logarytmiczny to mnożnik." : "Próba eksperymentalna. Wynik dotyczy toru testera, nie stanowi certyfikacji klasy szybkości.", retention ? Lilac : Amber));
         if (!retention) controls.Children.Add(Pair("PARAMETR X • ns", x));
-        controls.Children.Add(Col("*,*,*", Pair("OD", a), Pair("DO", b), Pair("KROK", step)));
+        controls.Children.Add(Peers(Pair("OD", a), Pair("DO", b), Pair("KROK", step)));
         if (retention)
         {
             log.IsChecked = true; controls.Children.Add(log); controls.Children.Add(Pair("WZORZEC • HEX 0–F", pat));
         }
         else
         {
-            var second = Stack(8, Pair("PARAMETR Y • ns", y), Col("*,*,*", Pair("OD", ya), Pair("DO", yb), Pair("KROK", ys)));
+            var second = Stack(8, Pair("PARAMETR Y • ns", y), Peers(Pair("OD", ya), Pair("DO", yb), Pair("KROK", ys)));
             second.IsVisible = false; heat.IsCheckedChanged += (_, _) => second.IsVisible = heat.IsChecked == true;
             controls.Children.Add(heat); controls.Children.Add(second);
-            controls.Children.Add(Pair("PRÓG BŁĘDÓW", threshold)); controls.Children.Add(recheck);
+            threshold.ShowButtonSpinner = false;
+            controls.Children.Add(Peers(Pair("PRÓG BŁĘDÓW", threshold), Pair("PRZEBIEGI", repeats)));
+            controls.Children.Add(recheck);
         }
-        controls.Children.Add(Col("*,*", Pair("OD • HEX", lo), Pair("DO • HEX", hi)));
-        controls.Children.Add(Pair("PRZEBIEGI", repeats));
+        controls.Children.Add(Peers(Pair("OD • HEX", lo), Pair("DO • HEX", hi)));
+        if (retention) controls.Children.Add(Pair("PRZEBIEGI", repeats));
         controls.Children.Add(Note(retention ? "Jednostka: ms   •   1–1000" : "Od > Do odwraca kierunek przemiatania. Krok dodatni."));
-        var lines = new System.Collections.ObjectModel.ObservableCollection<string>(); table.ItemsSource = lines;
+        const string columns = "56,56,84,*,*,*,16";
+        var lines = new System.Collections.ObjectModel.ObservableCollection<SweepPoint>();
+        table.Classes.Add("sheet");
+        table.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<SweepPoint>((p, _) =>
+        {
+            if (p is null) return null; // container recycled by ListBox
+            var r = p.Result;
+            return SheetRow(columns, [p.X.ToString("g"), p.Y?.ToString("g") ?? "",
+                r.Complete ? p.Accepted ? "PASS" : "FAIL" : "NIEPEŁNY",
+                $"{r.Errors:N0}", $"{r.Unique:N0}", $"{r.Bits:N0}", p.Recheck ? "↻" : ""], false, 0, 1, 3, 4, 5);
+        });
+        table.ItemsSource = lines;
+        table.SizeChanged += (_, _) =>
+        {
+            if (table.SelectedIndex >= 0) table.ScrollIntoView(table.SelectedIndex);
+        };
+        var headings = SheetRow(columns, [retention ? "X • ms" : "X • ns", retention ? "" : "Y • ns",
+            "WYNIK", "BŁĘDY", "ADRESY", "BITY", ""], true, 0, 1, 3, 4, 5);
         var points = graph.Points;
         void Select(int i)
         {
@@ -64,8 +83,7 @@ internal sealed partial class Shell
         var progressReporter = new Progress<SweepPoint>(p =>
         {
             points.Add(p);
-            var r = p.Result;
-            lines.Add($"{p.X,7:g} {p.Y,7:g}   {(r.Complete ? p.Accepted ? "PASS" : "FAIL" : "NIEPEŁNY"),-8} {r.Errors,9:N0} {r.Unique,8:N0} {r.Bits,9:N0} {(p.Recheck ? "↻" : "")}");
+            lines.Add(p);
             table.SelectedIndex = points.Count - 1;
             var valid = points.Where(t => t.Result.Complete).ToList();
             double? first = valid.Where(t => t.Result.Errors != 0).Min(t => (double?)t.X);
@@ -95,19 +113,28 @@ internal sealed partial class Shell
             catch (Exception e) { vm.Say(e.Message, true); summary.Text = e.Message; }
             finally { vm.Sweep?.Dispose(); vm.Sweep = null; Refresh(); }
         }
-        var launch = Btn("▶   START", () => _ = Begin(), retention ? Lilac : Mint); launch.Height = 42;
+        var launch = Btn("", () => _ = Begin(), retention ? Lilac : Mint);
+        launch.Content = CaptionedAction("M1,0 L11,6 L1,12 Z", "START");
+        launch.Classes.Add("primary");
         sweepActions.Add(Begin);
-        var stop = Btn("■   STOP", () => vm.Sweep?.Cancel()); sweeps.Add((launch, stop, controls));
+        var stop = Btn("", () => vm.Sweep?.Cancel());
+        stop.Content = CaptionedAction("M1,1 H11 V11 H1 Z", "STOP");
+        stop.Classes.Add("primary");
+        sweeps.Add((launch, stop, controls));
         async Task Save(string ext)
         {
             if (points.Count == 0) throw new InvalidOperationException("Brak punktów pomiarowych.");
             if (await PathFor(retention ? "retencja" : "charakterystyka", ext) is string path) await HistoryStore.ExportAsync(path, points);
         }
-        return Col("331,*,325",
-            Card(Row("*,Auto", Scroll(controls), Col("*,*", launch, stop))),
-            Row("1.2*,*", Card(Row("Auto,*,Auto", Col("*,Auto", T(retention ? "Błędy względem czasu" : "Stabilność pracy", 17, Ink, true), pointInfo), graph, summary)),
-            Card(Row("Auto,*,Auto", T("      X       Y    WYNIK       BŁĘDY    ADRESY      BITY", 12, Muted, true, true), table, Col("*,*", Btn("Eksport CSV", () => Run(() => Save("csv"))), Btn("Eksport JSON", () => Run(() => Save("json"))))))),
-            Card(Row("Auto,*,Auto", Stack(6, T("Mapa pamięci", 17, Ink, true), weak, weakInfo), map, detail)));
+        var summaryArea = Scroll(summary); summaryArea.Height = 40;
+        var detailArea = Scroll(detail); detailArea.Height = 76;
+        weakInfo.Height = retention ? 20 : 0;
+        weakInfo.IsVisible = retention;
+        return Col("328,*,328",
+            Card(Row("*,Auto", Scroll(controls), Peers(launch, stop))),
+            Row("1.2*,*", Card(Row("Auto,*,Auto", Col("*,88", T(retention ? "Błędy względem czasu" : "Stabilność pracy", 18, Ink, true), Right(pointInfo)), graph, summaryArea)),
+            Card(Row("Auto,*,Auto", headings, new RowViewport(table), Peers(Btn("Eksport CSV", () => Run(() => Save("csv"))), Btn("Eksport JSON", () => Run(() => Save("json"))))))),
+            Card(Row("Auto,*,Auto", Stack(4, T("Mapa pamięci", 18, Ink, true), weak, weakInfo), map, detailArea)));
     }
 }
 
@@ -128,16 +155,16 @@ internal sealed class SweepPlot : Control
         double min = Points.Min(p => p.X), max = Points.Max(p => p.X);
         double lo = matrix ? Points.Min(p => p.Y!.Value) : 0, hi = matrix ? Points.Max(p => p.Y!.Value) : Points.Max(p => p.Result.Errors);
         if (hi == lo) hi++; if (min == max) max++;
-        DrawText(dc, YLabel, 8, 2); DrawText(dc, XLabel, 58 + w / 2 - 24, h + 43);
+        DrawText(dc, YLabel, 8, 2); DrawText(dc, XLabel, 60 + w / 2, h + 48, align: TextAlignment.Center);
         if (matrix)
         {
             double[] xs = Points.Select(p => p.X).Distinct().Order().ToArray();
             double[] ys = Points.Select(p => p.Y!.Value).Distinct().OrderDescending().ToArray();
             double cellW = w / xs.Length, cellH = h / ys.Length;
             for (int i = 0; i < xs.Length; i += Math.Max(1, (int)Math.Ceiling(48 / cellW)))
-                DrawText(dc, xs[i].ToString("G4"), 60 + (i + .5) * cellW - 8, h + 25);
+                DrawText(dc, xs[i].ToString("G4"), 60 + (i + .5) * cellW, h + 28, align: TextAlignment.Center);
             for (int i = 0; i < ys.Length; i += Math.Max(1, (int)Math.Ceiling(20 / cellH)))
-                DrawText(dc, ys[i].ToString("G4"), 6, 22 + (i + .5) * cellH - 7);
+                DrawText(dc, ys[i].ToString("G4"), 52, 22 + (i + .5) * cellH - 8, align: TextAlignment.Right);
             foreach (var p in Points)
             {
                 var pos = new Point(60 + cellW * Array.IndexOf(xs, p.X), 22 + cellH * Array.IndexOf(ys, p.Y!.Value));
@@ -152,7 +179,8 @@ internal sealed class SweepPlot : Control
         {
             double px = 60 + i * w / 4, py = 22 + (4 - i) * h / 4;
             dc.DrawLine(pen, new(60, py), new(60 + w, py)); dc.DrawLine(pen, new(px, 22), new(px, h + 22));
-            DrawText(dc, (lo + (hi - lo) * i / 4).ToString(hi > 1000000 ? "0.#E+0" : hi > 100 ? "0" : "0.#"), 4, py - 6, null, 10); DrawText(dc, (min + (max - min) * i / 4).ToString("G4"), px - 8, h + 25);
+            DrawText(dc, (lo + (hi - lo) * i / 4).ToString(hi > 1000000 ? "0.#E+0" : hi > 100 ? "0" : "0.#"), 52, py - 6, null, 10, TextAlignment.Right);
+            DrawText(dc, (min + (max - min) * i / 4).ToString("G4"), px, h + 28, align: TextAlignment.Center);
         }
         foreach (var p in Points)
         {

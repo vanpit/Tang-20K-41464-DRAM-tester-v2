@@ -31,14 +31,24 @@ internal sealed partial class Shell
             profile.Values[key] = value; timingFields[key].value.Value = (decimal)value;
             editing = false; UpdateTiming(true);
         };
-        var title = Col("*,120,Auto,Auto,Auto,Auto", T("Harmonogram cyfrowy", 18, Ink, true), timingSpeed, experiment,
+        var title = Col("*,120,152,120,120,120", T("Harmonogram cyfrowy", 18, Ink, true), timingSpeed, experiment,
             Btn("Domyślne", () => SetProfile(TimingProfile.Create(profile.Speed, Clock))),
             Btn("Import JSON", () => Run(ImportProfile)), Btn("Zapisz profil", () => Run(SaveProfile)));
-        const string sizes = "94,125,70,78,66,*";
-        var header = Col(sizes, Label("PARAMETR"), Label("ZADANE • ns"), Label("TAKTY"), Label("EFEKT • ns"), Label("Δ ns"), Label("STATUS"));
+        Grid TimingRow(params Control[] fields)
+        {
+            var line = Col("88,116,68,88,68,*", fields);
+            line.Classes.Add("timingRow");
+            // Include the stationary header and the scrollable body in the same scope.
+            for (int i = 0; i < 5; i++) line.ColumnDefinitions[i].SharedSizeGroup = $"Timing{i}";
+            for (int i = 1; i < 5; i++) if (fields[i] is TextBlock value) Right(value);
+            fields[5].Margin = new(8, 0, 0, 0);
+            return line;
+        }
+        var header = TimingRow(Label("PARAMETR"), Label("ZADANE • ns"), Label("TAKTY"), Label("EFEKT • ns"), Label("Δ ns"), Label("STATUS"));
+        header.Height = 32; header.Children[1].Margin = new(0, 0, 9, 0);
         foreach (var k in profile.Values.Keys)
         {
-            var n = Num(0, 0, 65535000, 1); n.FormatString = "0.###"; n.FontSize = 13; n.ShowButtonSpinner = false;
+            var n = Num(0, 0, 65535000, 1); n.FormatString = "0.###"; n.FontSize = 13; n.FontFamily = Mono; n.TextAlignment = TextAlignment.Right; n.ShowButtonSpinner = false;
             var ticks = T("", 13, Ink, false, true); var effective = T("", 13, Mint, false, true);
             var delta = T("", 13, Muted, false, true); var st = T("", 12);
             timingFields.Add(k, (n, ticks, effective, delta, st));
@@ -47,7 +57,7 @@ internal sealed partial class Shell
                 if (editing || n.Value is not decimal d) return;
                 profile.Values[k] = (double)d; UpdateTiming(true);
             };
-            rows.Children.Add(Col(sizes, T(k, 13, Ink, true), n, ticks, effective, delta, st));
+            rows.Children.Add(TimingRow(T(k, 13, Ink, true), n, ticks, effective, delta, st));
         }
         void ChangeBudget()
         {
@@ -62,19 +72,21 @@ internal sealed partial class Shell
             n.ValueChanged += (_, _) => ChangeBudget();
         calibrated.IsCheckedChanged += (_, _) => ChangeBudget();
         rows.Children.Add(Divider());
-        rows.Children.Add(Stack(9, T("Inicjalizacja i refresh", 16, Ink, true),
-            Col("*,*,*", Pair("Cykle RAS", initCount), Pair("Wiersze", refreshRows), Pair("Okno • µs", windowUs)),
+        rows.Children.Add(Stack(8, T("Inicjalizacja i refresh", 16, Ink, true),
+            Peers(Pair("Cykle RAS", initCount), Pair("Wiersze", refreshRows), Pair("Okno • µs", windowUs)),
             T("Budżet toru • ns", 16, Ink, true),
-            Col("*,*", Pair("FPGA → wyjście", outputNs), Pair("AHCT245", bufferNs)),
-            Col("*,*", Pair("Powrót • LVC8T245", returnNs), Pair("Setup FPGA", setupNs)),
+            Peers(Pair("FPGA → wyjście", outputNs), Pair("AHCT245", bufferNs)),
+            Peers(Pair("Powrót • LVC8T245", returnNs), Pair("Setup FPGA", setupNs)),
             calibrated, Note("Wartości domyślne to założenia projektowe, nie pomiar. Korekty opóźnień są zapisywane z profilem JSON.", Amber)));
-        var editor = Card(Row("Auto,*,Auto", header, Scroll(rows), validity));
-        var diagram = Card(Row("Auto,*,Auto,Auto,Auto", Col("*,176,65", clockLegend, mode, Btn("1:1", wave.Reset)), wave,
+        var validation = Scroll(validity); validation.Height = 32;
+        var editor = Card(Row("Auto,*,Auto", header, new RowViewport(Scroll(rows), 4), validation));
+        Grid.SetIsSharedSizeScope(editor, true);
+        var diagram = Card(Row("Auto,*,Auto,Auto,Auto", Col("*,176,64", clockLegend, mode, Btn("1:1", wave.Reset)), wave,
             Note("Plan cyfrowy, nie pomiar. Zieleń: szacowane okno danych. Fiolet: SAMPLE. Trigger: +3 takty. Widoki łączone pomijają oczekiwanie na kolejny rozkaz."),
             Note("Przeciągnij RAS↑, CAS↓, CAS↑ lub SAMPLE. Kółko: zoom. Przeciągnięcie tła: przesuwanie."),
-            Col("*,*", Btn("Odczytaj z urządzenia", () => Run(async () => SetProfile(await Device.ReadTimingAsync(), true))),
+            Peers(Btn("Odczytaj z urządzenia", () => Run(async () => SetProfile(await Device.ReadTimingAsync(), true))),
                 Btn("Zastosuj do urządzenia", () => Run(() => Device.ApplyAsync(ReadConfig()), "Zastosowano konfigurację"), Mint))));
-        return Row("Auto,*", Card(title, 12), Col("*,590", diagram, editor));
+        return Row("Auto,*", Card(title, 16), Col("*,600", diagram, editor));
     }
     void SetProfile(TimingProfile p, bool custom = false)
     {
@@ -169,7 +181,7 @@ internal sealed class Waveform : Control
             for (int i = Math.Max(0, (int)pan); X(i) < Bounds.Width; i++)
             {
                 var x = X(i); bool bold = i % major == 0;
-                if (bold) { DrawText(dc, (i * ns).ToString("0.#"), x, 3); DrawText(dc, "#" + i, x, 20, Mint, 10); }
+                if (bold && x + 44 <= Bounds.Width) { DrawText(dc, (i * ns).ToString("0.#"), x, 3); DrawText(dc, "#" + i, x, 20, Mint, 10); }
                 if (bold || Unit >= 5) dc.DrawLine(new Pen(bold ? Rule : Surface), new(x, 34), new(x, Bounds.Height - 28));
             }
             for (int cycle = 0; cycle < (Mode >= 3 ? 2 : 1); cycle++)

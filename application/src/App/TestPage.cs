@@ -10,13 +10,15 @@ internal sealed partial class Shell
         continuous = Check("Bez końca"), reverse = Check("Malejąco");
     readonly NumericUpDown runs = Num(1, 1), limit = Num(10, 1, int.MaxValue),
         minCol = Num(0, 0, 255), maxCol = Num(255, 0, 255), retMs = Num(4, 1, 1000), pattern = Num(5, 0, 15);
-    readonly StackPanel options = Stack(11), algorithms = Stack(2);
+    readonly StackPanel options = Stack(8), algorithms = Stack(4);
     readonly Dictionary<string, CheckBox> enabled = [];
     readonly List<string> order = [];
     readonly List<Button> speedButtons = [];
-    readonly Button start = new() { Height = 46, FontSize = 16 }, pause = new() { Height = 46 };
+    readonly Button start = new() { Classes = { "action", "primary" } }, pause = new() { Classes = { "action", "primary" } };
+    readonly Control runCaption = CaptionedAction("M1,0 L11,6 L1,12 Z", "START"),
+        stopCaption = CaptionedAction("M1,1 H11 V11 H1 Z", "ZATRZYMAJ");
     readonly TextBlock phase = T("", 14, Muted), algorithm = T("", 20, Ink, true), state = T("", 19, Mint, true, true),
-        pass = T("", 14, Ink, false, true), percent = T("", 16, Mint, true, true), elapsed = T("", 14, Ink, false, true),
+        pass = T("", 14, Ink, false, true), percent = T("", 16, Mint, true, true), elapsed = T("", 14, Ink, false, true), eta = T("", 13, Muted, false, true),
         firstError = T("", 24, Red, true, true), lastError = T("", 18, Ink, true, true),
         rowCol = T("", 13, Muted, false, true), errorInfo = T("", 13, Muted), hover = T("Kółko: zoom   •   Shift: obszar   •   PPM: akcje", 12, Muted, false, true),
         warning = Note("Poza wymaganiami katalogowymi: refresh wyłączony.", Amber);
@@ -39,17 +41,17 @@ internal sealed partial class Shell
     Control TestPage()
     {
         resources.Add(liveMap);
-        var speeds = Col("*,*,*,*,1.25*");
         foreach (var value in new[] { "80", "100", "120", "150", "Własny" })
         {
             var b = Btn(value, () => { if (value == "Własny") OpenPage(1); else SetProfile(TimingProfile.Create(int.Parse(value), Clock)); });
-            b.Padding = new(1, 5); b.FontSize = 13;
-            Grid.SetColumn(b, speedButtons.Count); speeds.Children.Add(b); speedButtons.Add(b);
+            b.Padding = new(0); b.FontSize = 12;
+            speedButtons.Add(b);
         }
-        speeds.ColumnSpacing = 3;
+        var speeds = Peers(speedButtons.ToArray());
+        speeds.ColumnSpacing = 4;
         foreach (var a in TestConfig.Available)
         {
-            var box = Check(a); enabled[a] = box;
+            var box = Check(a); box.Classes.Add("reorder"); enabled[a] = box;
             box.IsCheckedChanged += (_, _) => { if (!setting) { MarkCustom(); } };
         }
         suite.SelectionChanged += (_, _) =>
@@ -61,20 +63,20 @@ internal sealed partial class Shell
         refresh.IsCheckedChanged += (_, _) => warning.IsVisible = refresh.IsChecked != true;
         warning.IsVisible = false;
         errorMode.SelectionChanged += (_, _) => limit.IsVisible = errorMode.SelectedIndex == 2; limit.IsVisible = false;
-        var advanced = Stack(8, Col("*,*", Pair("Od • HEX", from), Pair("Do • HEX", to)),
-            Col("*,*", Pair("Kol. min", minCol), Pair("Kol. maks.", maxCol)),
-            Col("*,*", Pair("DQ • HEX", mask), Pair("Seed • HEX", seed)), reverse,
-            Col("*,*", Pair("Retencja • ms", retMs), Pair("Wzorzec", pattern)));
+        var advanced = Stack(8, Peers(Pair("Od • HEX", from), Pair("Do • HEX", to)),
+            Peers(Pair("Kol. min", minCol), Pair("Kol. maks.", maxCol)),
+            Peers(Pair("DQ • HEX", mask), Pair("Seed • HEX", seed)), reverse,
+            Peers(Pair("Retencja • ms", retMs), Pair("Wzorzec", pattern)));
         var identity = Stack(8, Pair("Producent", manufacturer), Pair("Date code", code), Pair("Identyfikator", identifier), Pair("Komentarz", comment));
         options.Children.Add(Pair("OZNACZENIE PAMIĘCI", marking));
         options.Children.Add(Pair("PROFIL  /  ns", speeds));
         options.Children.Add(Pair("ZESTAW TESTÓW", suite));
-        var list = Scroll(algorithms); list.Height = 101;
+        var list = Scroll(algorithms); list.Height = 92;
         minCol.ShowButtonSpinner = maxCol.ShowButtonSpinner = retMs.ShowButtonSpinner = pattern.ShowButtonSpinner = false;
-        options.Margin = new(0, 0, 9, 0);
+        continuous.VerticalAlignment = V.Bottom;
         options.Children.Add(Pair("ALGORYTMY  /  KOLEJNOŚĆ", list));
-        options.Children.Add(Col("*,Auto", delay, refresh)); options.Children.Add(warning);
-        options.Children.Add(Col("*,Auto", Pair("PRZEBIEGI", runs), continuous));
+        options.Children.Add(Col("*,104", delay, refresh)); options.Children.Add(warning);
+        options.Children.Add(Col("*,104", Pair("PRZEBIEGI", runs), continuous));
         options.Children.Add(Pair("PO BŁĘDZIE", errorMode)); options.Children.Add(limit);
         options.Children.Add(Expand("Zakres i parametry", advanced));
         options.Children.Add(Expand("Metryka układu", identity));
@@ -83,36 +85,39 @@ internal sealed partial class Shell
         Device.Scenario = scenario.SelectedIndex;
         start.Click += (_, _) => { if (vm.Status.Active || vm.Sweep != null) vm.StopCommand.Execute(null); else Start(); };
         pause.Command = vm.PauseCommand;
-        var left = Card(Row("Auto,*,Auto", T("Konfiguracja", 18, Ink, true), Scroll(options), Col("1.45*,*", start, pause)));
-        var summary = Card(Stack(9, Col("*,Auto", algorithm, state), Col("*,Auto", phase, percent), progress, Col("*,Auto", pass, elapsed)));
+        var left = Card(Row("Auto,*,Auto", T("Konfiguracja", 18, Ink, true), Scroll(options), Peers(start, pause)));
+        pass.TextTrimming = algorithm.TextTrimming = TextTrimming.CharacterEllipsis;
+        var summary = Card(Stack(8, Col("*,160", algorithm, Right(state)), Col("*,96", phase, Right(percent)),
+            progress, Col("*,144,112", pass, Right(eta), Right(elapsed))));
         var filters = Pick(["DQ0–3", "DQ0", "DQ1", "DQ2", "DQ3"]);
         var kind = Pick(["Wszystkie", "Pojedyncze", "Powtarzalne", "Retencja"]);
         filters.SelectionChanged += (_, _) => { liveMap.Channel = filters.SelectedIndex - 1; liveMap.Repaint(); };
         kind.SelectionChanged += (_, _) => { liveMap.Filter = kind.SelectedIndex; liveMap.Repaint(); };
         liveMap.Hover += s => hover.Text = s; liveMap.ActionRequested += MapAction;
-        var mapBar = Col("*,108,148,60", T("Mapa  256 × 256", 16, Ink, true), filters, kind, Btn("1:1", liveMap.Reset));
-        var legend = Line(10, T("■  Brak", 12, Muted), T("■  OK", 12, Brush.Parse("#27A79B")), T("■  Teraz", 12, Mint), T("■  Błąd", 12, Amber), T("■  Powtórny", 12, Red), T("■  Retencja", 12, Lilac));
+        var mapBar = Col("*,104,144,64", T("Mapa  256 × 256", 16, Ink, true), filters, kind, Btn("1:1", liveMap.Reset));
+        var legend = Line(12, T("■  Brak", 12, Muted), T("■  OK", 12, Brush.Parse("#27A79B")), T("■  Teraz", 12, Mint), T("■  Błąd", 12, Amber), T("■  Powtórny", 12, Red), T("■  Retencja", 12, Lilac));
         legend.HorizontalAlignment = H.Center; hover.HorizontalAlignment = H.Center;
-        var map = Card(Row("Auto,*,Auto,Auto", mapBar, liveMap, legend, hover), 12);
-        var right = Stack(11, T("Diagnostyka", 18, Ink, true), Divider(), Col("*,Auto", Label("PIERWSZY BŁĄD"), firstError),
+        var map = Card(Row("Auto,*,Auto,Auto", mapBar, liveMap, legend, hover), 16);
+        errorInfo.TextTrimming = TextTrimming.CharacterEllipsis;
+        var right = Stack(8, T("Diagnostyka", 18, Ink, true), Divider(), Col("*,112", Label("PIERWSZY BŁĄD"), Right(firstError)),
             rowCol);
         for (int i = 0; i < 3; i++)
         {
-            var line = Line(10);
-            for (int j = 0; j < 4; j++) { bits[i, j] = T("·", 18, Ink, true, true); line.Children.Add(bits[i, j]); }
+            var line = Line(12);
+            for (int j = 0; j < 4; j++) { bits[i, j] = T("·", 18, Ink, true, true); bits[i, j].Width = 12; bits[i, j].TextAlignment = TextAlignment.Center; line.Children.Add(bits[i, j]); }
             right.Children.Add(Col("*,Auto", T(new[] { "Oczekiwano", "Odczytano", "Maska XOR" }[i], 14, Muted), line));
         }
-        right.Children.Add(errorInfo); right.Children.Add(Col("*,Auto", Label("OSTATNI BŁĄD"), lastError));
+        right.Children.Add(errorInfo); right.Children.Add(Col("*,112", Label("OSTATNI BŁĄD"), Right(lastError)));
         right.Children.Add(Divider()); right.Children.Add(Label("BŁĘDY LINII DANYCH  /  LICZBA"));
         for (int i = 0; i < 4; i++)
         {
-            dq[i].HorizontalAlignment = H.Right;
+            Right(dq[i]);
             bars[i].MinWidth = 0;
-            right.Children.Add(Col("32,*,82", T("DQ" + i, 13, Muted, true, true), bars[i], dq[i]));
+            right.Children.Add(Col("32,*,112", T("DQ" + i, 13, Muted, true, true), bars[i], dq[i]));
         }
         right.Children.Add(Divider());
         string[] labels = ["Błędne odczyty", "Uszkodzone bity", "Unikalne adresy", "Utracone rekordy", "Odczyty", "Zapisy"];
-        for (int i = 0; i < 6; i++) right.Children.Add(Col("*,Auto", T(labels[i], 14, Muted), totals[i]));
+        for (int i = 0; i < 6; i++) right.Children.Add(Col("120,*", T(labels[i], 14, Muted), Right(totals[i])));
         return Col("308,*,308", left, Row("Auto,*", summary, map), Card(Scroll(right)));
     }
     void MarkCustom() => suite.SelectedIndex = Array.IndexOf(TestConfig.Suites, "CUSTOM");
@@ -127,8 +132,8 @@ internal sealed partial class Shell
                 int i = order.IndexOf(s); if (i == 0) return;
                 order.RemoveAt(i); order.Insert(i - 1, s); MarkCustom(); Reorder();
             });
-            b.Padding = new(0); b.MinHeight = 23; b.FontSize = 12; b.IsEnabled = s != order[0];
-            algorithms.Children.Add(Col("*,26", enabled[s], b));
+            b.Classes.Add("icon"); b.Classes.Add("reorder"); b.FontSize = 14; b.IsEnabled = s != order[0];
+            algorithms.Children.Add(Col("*,28", enabled[s], b));
         }
     }
     void SetSuite(TestConfig c)
@@ -204,7 +209,7 @@ internal sealed partial class Shell
     {
         bool active = s.Active || vm.Sweep != null;
         options.IsEnabled = !active; start.IsEnabled = vm.Connected || vm.Sweep != null;
-        start.Content = active ? "■   ZATRZYMAJ" : "▶   START"; Fill(start, active ? Red : Mint);
+        start.Content = active ? stopCaption : runCaption; Fill(start, active ? Red : Mint);
         pause.Content = s.State == DeviceState.Paused ? "WZNÓW" : "PAUZA";
         pause.IsEnabled = vm.Connected && vm.Sweep == null && !Device.Config.Delay4Ms && !Device.Config.Algorithms.Contains("Retention")
             && s.State is DeviceState.Running or DeviceState.Paused;
@@ -216,8 +221,9 @@ internal sealed partial class Shell
         pass.Text = s.RunId == 0 ? "Przebieg —   •   Run —" : $"Przebieg {s.Pass} / {(Device.Config.Continuous ? "∞" : Device.Config.Runs)}   •   Run {s.RunId}";
         progress.Value = s.Progress; percent.Text = $"{s.Progress:F1} %";
         elapsed.Text = TimeSpan.FromSeconds(s.Seconds).ToString(s.Seconds >= 86400 ? @"d\.hh\:mm\:ss\.f" : @"hh\:mm\:ss\.f");
+        eta.Text = "";
         if (s.State == DeviceState.Running && !Device.Config.Continuous && s.Progress is >= 5 and < 100 && s.Seconds >= 1)
-            elapsed.Text += $"   ≈ {Math.Ceiling(s.Seconds * (100 - s.Progress) / s.Progress):N0} s do końca";
+            eta.Text = $"≈ {Math.Ceiling(s.Seconds * (100 - s.Progress) / s.Progress):N0} s do końca";
         var f = s.First; firstError.Text = f == null ? "—" : $"0x{f.Address:X4}"; lastError.Text = s.Last == null ? "—" : $"0x{s.Last.Address:X4}";
         rowCol.Text = f == null ? "Wiersz  —   •   Kolumna  —" : $"Wiersz {f.Row:X2}   •   Kolumna {f.Column:X2}";
         for (int i = 0; i < 3; i++)

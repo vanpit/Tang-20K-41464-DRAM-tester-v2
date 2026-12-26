@@ -35,7 +35,7 @@ public sealed partial class App : Application
     }
 }
 
-internal sealed record Preferences(int X, int Y, double Width, double Height, TestConfig Config, int Scenario);
+internal sealed record Preferences(int X, int Y, double Width, double Height, TestConfig Config, int Scenario, string? Port = null);
 internal sealed partial class BenchViewModel : ObservableObject
 {
     public Tester Device { get; }
@@ -87,6 +87,7 @@ internal sealed partial class Shell : Window
     readonly Button connect;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     readonly string settings;
+    string? preferredPort;
     readonly ContentControl host = new() { HorizontalContentAlignment = H.Stretch, VerticalContentAlignment = V.Stretch };
     readonly List<Button> navigation = [];
     readonly Control[] pages;
@@ -98,8 +99,12 @@ internal sealed partial class Shell : Window
     public Shell(bool demo, bool verify)
     {
         this.verify = verify;
+        if (verify && Environment.GetCommandLineArgs().Contains("--audit-layout"))
+            SystemDecorations = SystemDecorations.None;
         vm = new(demo, verify ? CaptureFolder : null); DataContext = vm;
         Title = "41464 DRAM Tester v2" + (demo ? "   •   DEMO" : "");
+        using (var icon = AssetLoader.Open(new Uri("avares://DramTester/Assets/DramTester.ico")))
+            Icon = new WindowIcon(icon);
         Width = 1440; Height = 900; MinWidth = 720; MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         settings = Path.Combine(HistoryStore.Home, demo ? "demo-ui.json" : "ui.json");
@@ -111,24 +116,27 @@ internal sealed partial class Shell : Window
         {
             notice.Text = vm.Notice; ToolTip.SetTip(notice, vm.Notice); notice.Foreground = vm.Warning ? Amber : Muted;
         };
-        var nav = Line(2);
+        var nav = Line(0);
         foreach (var name in new[] { "TEST", "TIMINGI", "RETENCJA", "CHARAKTERYSTYKA", "HISTORIA", "URZĄDZENIE" })
         {
             int idx = navigation.Count;
-            var b = Btn(name, () => OpenPage(idx)); b.Padding = new(19, 8); b.FontSize = 13;
-            b.Background = Brushes.Transparent; b.CornerRadius = new(0); b.BorderThickness = new(0, 0, 0, 2);
+            var b = Btn(name, () => OpenPage(idx)); b.Classes.Add("nav");
             nav.Children.Add(b); navigation.Add(b);
         }
         pages = [TestPage(), TimingPage(), SweepPage(true), SweepPage(false), HistoryPage(), DevicePage()];
-        var footer = Col("Auto,*,Auto", status, notice, Btn("Eksportuj wyniki ↗", () => Run(() => Export(Device.Current))));
+        var footer = Col("648,*,160", status, notice, Btn("Eksportuj wyniki ↗", () => Run(() => Export(Device.Current))));
         var frame = Row("Auto,Auto,*,Auto", Header(), nav, host, footer);
-        frame.Margin = new(16, 12); frame.MaxWidth = 1850; frame.MaxHeight = 1200;
-        frame.MinWidth = 1190; frame.MinHeight = 700;
+        frame.Margin = new(16, 12); frame.MaxWidth = 1848; frame.MaxHeight = 1200;
+        frame.MinWidth = 1192; frame.MinHeight = 672;
         Content = new ScrollViewer { Background = Black, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = frame };
         // Give the dashboard a finite viewport, including when a small monitor needs scrolling.
-        SizeChanged += (_, e) => { frame.Width = Math.Max(1190, e.NewSize.Width - 32); frame.Height = Math.Max(700, e.NewSize.Height - 24); };
-        RefreshPorts(); OpenPage(0);
-        SetConfig(new TestConfig()); LoadSettings();
+        SizeChanged += (_, e) => { frame.Width = Math.Max(1192, e.NewSize.Width - 32); frame.Height = Math.Max(672, e.NewSize.Height - 24); };
+        OpenPage(0); SetConfig(new TestConfig()); LoadSettings();
+        port.SelectionChanged += (_, _) =>
+        {
+            if (port.SelectedItem is string id) preferredPort = id;
+        };
+        RefreshPorts();
         vm.Changed += Refresh;
         timer.Tick += (_, _) => vm.PollCommand.Execute(null);
         Opened += async (_, _) =>
@@ -145,6 +153,7 @@ internal sealed partial class Shell : Window
         try
         {
             var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(settings))!;
+            if (!Device.Demo) preferredPort = p.Port;
             var screen = Screens.ScreenFromPoint(new(p.X + 60, p.Y + 10));
             if (screen != null && screen.WorkingArea.Contains(new PixelPoint(p.X + 60, p.Y + 10)))
             {
@@ -165,7 +174,8 @@ internal sealed partial class Shell : Window
             if (!verify)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(settings)!);
-                var p = new Preferences(Position.X, Position.Y, Width, Height, ReadConfig(), scenario.SelectedIndex);
+                var p = new Preferences(Position.X, Position.Y, Width, Height, ReadConfig(), scenario.SelectedIndex,
+                    Device.Demo ? null : preferredPort);
                 await File.WriteAllTextAsync(settings, JsonSerializer.Serialize(p, Json));
             }
         }
@@ -199,15 +209,25 @@ internal sealed partial class Shell : Window
             Height = 36,
             VerticalAlignment = V.Center
         };
-        var brand = Line(9, chip, T("41464", 23, Ink, true, true), T("/", 20, Muted), T("DRAM Tester", 20, Ink, true), Card(T("v2", 12, Mint, true), 5, Elevated));
-        var badge = Card(T("DEMO", 13, Lilac, true), 6, Elevated); badge.IsVisible = Device.Demo;
-        return Col("Auto,*,Auto,Auto,Auto,120,110,36,100", brand, T("   Tang Primer 20K", 14, Muted), firmware, badge, connection, port, baud, Btn("↻", RefreshPorts), connect);
+        var brand = Line(8, chip, T("41464", 23, Ink, true, true), T("/", 20, Muted), T("DRAM Tester", 20, Ink, true), Card(T("v2", 12, Mint, true), 4, Elevated));
+        var badge = Card(T("DEMO", 13, Lilac, true), 8, Elevated); badge.IsVisible = Device.Demo;
+        var reload = Btn("↻", RefreshPorts);
+        reload.Classes.Add("icon"); reload.FontSize = 18;
+        ToolTip.SetTip(reload, "Odśwież listę portów");
+        badge.Height = 32; badge.Padding = new(8, 0); badge.VerticalAlignment = V.Center;
+        return Col("Auto,*,80,Auto,104,120,112,32,104", brand, T("Tang Primer 20K", 14, Muted), Right(firmware), badge, connection, port, baud, reload, connect);
     }
     void RefreshPorts()
     {
         if (vm.Connected) return;
-        try { port.ItemsSource = Device.Demo ? ["DEMO"] : Tester.Ports(); port.SelectedIndex = Device.Demo ? 0 : -1; }
+        try { SetPorts(Device.Demo ? ["DEMO"] : Tester.Ports(), Device.Demo ? "DEMO" : preferredPort); }
         catch (Exception e) { vm.Say(e.Message, true); }
+    }
+    void SetPorts(string[] available, string? preferred)
+    {
+        port.SelectedItem = null;
+        port.ItemsSource = available;
+        port.SelectedItem = available.FirstOrDefault(id => string.Equals(id, preferred, StringComparison.OrdinalIgnoreCase));
     }
     async Task Toggle()
     {
@@ -229,7 +249,7 @@ internal sealed partial class Shell : Window
         connect.IsEnabled = vm.Sweep == null;
         connection.Text = on ? "●  Połączono" : "○  Rozłączono"; connection.Foreground = on ? Mint : Muted;
         firmware.Text = on ? "FW " + Device.Firmware : "";
-        status.Text = on ? $"PLL {(s.Pll ? "LOCK" : "—")}  {Device.MHz:g} MHz   •   DUT ster. {(s.Power ? "ON" : "OFF")}   •   {Device.Config.Timing.Speed} ns   •   DTP 1   •   CRC {Device.CrcErrors}" : "OFFLINE   •   Brak danych urządzenia";
+        status.Text = on ? $"PLL {(s.Pll ? "LOCK" : "   —")}  {Device.MHz:g} MHz   •   DUT ster. {(s.Power ? " ON" : "OFF")}   •   {Device.Config.Timing.Speed,3} ns   •   DTP 1   •   CRC {Device.CrcErrors}" : "OFFLINE   •   Brak danych urządzenia";
         foreach (var sweep in sweeps)
         {
             sweep.start.IsEnabled = on && !s.Active && vm.Sweep == null;
