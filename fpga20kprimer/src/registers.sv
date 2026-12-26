@@ -4,7 +4,7 @@ module registers #(parameter MULT=7)(
  input [31:0] crc_errors,framing_errors,run_id,input [7:0] state,input [511:0] snapshot,
  input [255:0] dq_counts,input busy,error,clearing,cell_done,input [5:0] count,
  input [191:0] record,input [3:0] nibble,output reg [15:0] lookup,output reg [255:0] cfg,
- output reg [63:0] timing,output reg [31:0] trig,output reg start,manual,stop,pause,resume,cell_valid,output reg [7:0] leds);
+ output reg [63:0] timing,output reg [31:0] trig,output reg start,manual,stop,pause,resume,cell_valid,output reg [7:0] leds,input [63:0] health);
  `include "dtp_commands.svh"
  localparam [15:0] MHZ=27*MULT;
  localparam [15:0] CADENCE=360*MULT;
@@ -28,7 +28,7 @@ module registers #(parameter MULT=7)(
  wire valid_time=safe&&(proposed[13]||(sp>=rac+ticks(42)&&sp>={1'b0,cf}+cac+ticks(42)&&sp>=col+aa+ticks(42)));
  wire [255:0] p=payload[255:0];
  wire [31:0] span=p[159:144]*({1'b0,p[167:160]}+1'b1);
- wire valid_config=p[7:0]<=17&&p[15:14]==0&&p[23:16]>0&&p[23:16]<=15&&p[31:24]<=3&&
+ wire valid_config=p[7:0]<=17&&p[23:16]>0&&p[23:16]<=15&&p[31:24]<=3&&
     p[47:32]<=p[63:48]&&(!p[12]||p[39:32]==p[55:48])&&!(p[7:0]==15&&p[11])&&
     p[95:80]!=0&&p[143:128]>=1&&p[143:128]<=1000&&p[159:144]>=500&&
     (p[13]||p[167:160]==255)&&p[175:168]>=8&&p[191:176]>=250&&p[207:192]>=200&&
@@ -57,7 +57,7 @@ module registers #(parameter MULT=7)(
    end else if(wait_for!=0)begin
      case(wait_for)
        1:if(cell_done)begin
-         data[7:0]<=snapshot[119:112];size<=cmd==DTP_READ_CELL?1:0;respond<=1;wait_for<=0;
+         data[7:0]<={4'b0,snapshot[115:112]};size<=cmd==DTP_READ_CELL?1:0;respond<=1;wait_for<=0;
        end else if(!busy)begin status<=2;respond<=1;wait_for<=0;end
        2:if(!error)wait_for<=3;
        3:begin
@@ -72,9 +72,11 @@ module registers #(parameter MULT=7)(
      else if(len!=expected_length||len>64)status<=4;
      else case(cmd)
        DTP_HELLO,DTP_GET_DEVICE_INFO:begin
-         size<=16;data[127:0]<={framing_errors[15:0],crc_errors[15:0],32'd20261226,16'h0200,MHZ,32'h31505444};
+         size<=16;data[127:0]<={framing_errors[15:0],crc_errors[15:0],32'd200100,16'h0201,MHZ,32'h31505444};
        end
-       DTP_GET_CAPABILITIES:begin size<=4;data[31:0]<=32'h3ffff;end
+       DTP_GET_CAPABILITIES:begin size<=4;data[31:0]<=32'h7ffff;end
+       8'h25:begin size<=8;data[63:0]<=health;end
+       8'h26:begin size<=40;data[319:0]<={timing,cfg};end
        DTP_PING:begin size<=len[6:0];data<=payload;end
        DTP_SET_CONFIG:if(busy)status<=1;else if(!valid_config)status<=4;else proposed<=p;
        DTP_GET_CONFIG:begin size<=32;data[255:0]<=busy?cfg:proposed;end

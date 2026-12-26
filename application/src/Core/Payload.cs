@@ -44,7 +44,7 @@ public static class Payload
         byte[] b = new byte[32];
         b[0] = Algorithm(c.Algorithms);
         b[1] = (byte)((c.Continuous?1:0) | (c.Delay4Ms?2:0) | (!c.Refresh?4:0) |
-            (c.Reverse?8:0) | (c.Column>=0?16:0) | (t.Experimental?32:0));
+            (c.Reverse?8:0) | (c.Column>=0?16:0) | (t.Experimental?32:0) | (c.SkipPresence?64:0) | (c.ContinueSuspect?128:0));
         b[2]=(byte)c.DqMask;
         b[3]=(byte)Array.IndexOf(TimingProfile.Speeds,t.Speed);
         Put(4,first); Put(6,last); Put(8,c.Runs-1); Put(10,c.Seed);
@@ -71,6 +71,7 @@ public static class Payload
         };
         c.SelectSuite(b[0] is 0 or 16 or 17 ? Name(b[0]) : "CUSTOM");
         if (b[0] is >=1 and <=15) c.Algorithms=[Name(b[0])];
+        c.SkipPresence=(b[1]&64)!=0; c.ContinueSuspect=(b[1]&128)!=0;
         c.Continuous=(b[1]&1)!=0; c.Delay4Ms=(b[1]&2)!=0; c.Refresh=(b[1]&4)==0;
         c.Reverse=(b[1]&8)!=0; c.Column=(b[1]&16)==0 ? -1 : b[4];
         return c;
@@ -89,7 +90,9 @@ public static class Payload
         s.State=(DeviceState)b[0]; s.Algorithm=Name(b[1]); s.Phase=$"Faza {b[2]}";
         s.Power=b[3]!=0; s.RunId=ReadUInt32LittleEndian(b.AsSpan(4));
         s.Pass=(int)Math.Min(int.MaxValue,ReadUInt32LittleEndian(b.AsSpan(8))); s.Address=ReadUInt16LittleEndian(b.AsSpan(12));
-        s.Pll=b[15]!=0; s.Reads=Count(b.AsSpan(16)); s.Writes=Count(b.AsSpan(24)); s.Errors=Count(b.AsSpan(32)); s.Bits=Count(b.AsSpan(40));
+        s.Presence=(Presence)((b[15]>>1)&7);
+        s.Suboperation=(b[14]>>4)&3;s.Reverse=(b[14]&64)!=0;s.Finished=(b[14]&128)!=0;
+        s.Pll=(b[15]&1)!=0; s.Reads=Count(b.AsSpan(16)); s.Writes=Count(b.AsSpan(24)); s.Errors=Count(b.AsSpan(32)); s.Bits=Count(b.AsSpan(40));
         s.Unique=checked((int)ReadUInt32LittleEndian(b.AsSpan(48))); s.Dropped=ReadUInt32LittleEndian(b.AsSpan(52));
         s.Refreshes=ReadUInt32LittleEndian(b.AsSpan(56)); s.Missed=ReadUInt32LittleEndian(b.AsSpan(60));
     }

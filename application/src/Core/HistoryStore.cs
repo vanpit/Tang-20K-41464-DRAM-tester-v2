@@ -109,11 +109,11 @@ public sealed class HistoryStore(bool demo, string? folder = null)
             using var file=File.Create(path);
             if (!path.EndsWith(".csv",StringComparison.OrdinalIgnoreCase)) { JsonSerializer.Serialize(file,copy,Options); return; }
             using var writer=new StreamWriter(file,new UTF8Encoding(true));
-            writer.WriteLine("x;y;pass;recheck;run_id;state;complete;errors;bits;unique;dq0;dq1;dq2;dq3");
+            writer.WriteLine("x;y;requested_x;requested_y;delta_x;delta_y;ticks_x;ticks_y;MHz;schedule;key;trial;required;verdict;pass;recheck;run_id;state;complete;errors;bits;unique;dq0;dq1;dq2;dq3");
             foreach(var p in copy)
             {
                 var s=p.Result;
-                writer.WriteLine(Csv(p.X,p.Y,p.Accepted,p.Recheck,s.RunId,s.State,s.Complete,s.Errors,s.Bits,s.Unique,s.Dq[0],s.Dq[1],s.Dq[2],s.Dq[3]));
+                writer.WriteLine(Csv(p.X,p.Y,p.Requested,p.RequestedY,p.Delta,p.DeltaY,p.Ticks,p.TicksY,p.MHz,p.Schedule,p.Key,p.Trial,p.Required,p.Verdict,p.Accepted,p.Recheck,s.RunId,s.State,s.Complete,s.Errors,s.Bits,s.Unique,s.Dq[0],s.Dq[1],s.Dq[2],s.Dq[3]));
             }
         });
     }

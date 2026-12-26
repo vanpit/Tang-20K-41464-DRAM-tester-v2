@@ -16,9 +16,10 @@ if (args is ["top", var mode, var mhzText])
     Frame[] frames = [
         new(1,Commands.HELLO,1,[]),
         new(1,Commands.PING,2,[0,0x55,0xaa,0]),
-        new(1,Commands.SET_CONFIG,3,config),
-        new(1,Commands.START_TEST,4,[]),
-        new(1,Commands.START_TEST,4,[]),
+        new(1,5,3,BitConverter.GetBytes(123UL)),
+        new(1,6,3,[..BitConverter.GetBytes(123UL),1,0,0,0,Commands.SET_CONFIG,..config]),
+        new(1,6,4,[..BitConverter.GetBytes(123UL),2,0,0,0,Commands.START_TEST]),
+        new(1,6,4,[..BitConverter.GetBytes(123UL),2,0,0,0,Commands.START_TEST]),
         new(1,Commands.GET_STATUS,5,[])
     ];
     if (mode=="encode")
@@ -46,7 +47,8 @@ if (args is ["top", var mode, var mhzText])
             Commands.HELLO => b.Length==16 && b.AsSpan(0,4).SequenceEqual("DTP1"u8)
                 && ReadUInt16LittleEndian(b.AsSpan(4))==mhz,
             Commands.PING => b.SequenceEqual(req.Payload),
-            Commands.SET_CONFIG => b.Length==0,
+            5 => b.SequenceEqual(req.Payload),
+            6 => b.AsSpan(0,12).SequenceEqual(req.Payload.AsSpan(0,12)) && b[12]==0 && (index==4 ? b.Length==13 : b.Length==17 && ReadUInt32LittleEndian(b.AsSpan(13))==1),
             Commands.START_TEST => b.Length==4 && ReadUInt32LittleEndian(b)==1,
             Commands.GET_STATUS => b.Length==64 && b[0]==7 && b[3]==0 && ReadUInt32LittleEndian(b.AsSpan(4))==1
                 && ReadUInt64LittleEndian(b.AsSpan(16))==160 && ReadUInt64LittleEndian(b.AsSpan(24))==176

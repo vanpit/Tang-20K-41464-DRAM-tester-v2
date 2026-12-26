@@ -28,7 +28,7 @@ public sealed partial class Tester : IAsyncDisposable
     public long Rx=>client?.Rx??0;
     public uint Capabilities { get; private set; }
     public byte LedMask { get; private set; }
-    public Session Current => new(started,Demo,Config,Status,Firmware,Build,MHz,"2.0.0",activeScenario);
+    public Session Current => new(started,Demo,Config,Status,Firmware,Build,MHz,"2.0.1",activeScenario);
     readonly DemoBoard? board;
     readonly ITransport? testLink;
     readonly SemaphoreSlim operations=new(1,1);
@@ -63,10 +63,21 @@ public sealed partial class Tester : IAsyncDisposable
         }
         finally { operations.Release(); }
     }
+    byte[] session=[];
+    uint token;
     async Task<byte[]> Ask(byte cmd,byte[]? payload=null,int? size=null)
     {
         var c=client??throw new InvalidOperationException("Brak połączenia");
-        var data=await c.RequestAsync(cmd,payload).ConfigureAwait(false);
+        byte[] data;
+        if(cmd is SET_CONFIG or SET_TIMINGS or VALIDATE_CONFIG or START_TEST or STOP_TEST or PAUSE_TEST or RESUME_TEST or SET_POWER or WRITE_CELL or SET_TRIGGER or SET_LED)
+        {
+            byte[] key=[..session,..BitConverter.GetBytes(checked(++token))];
+            var reply=await c.RequestAsync(6,[..key,cmd,..payload??[]]).ConfigureAwait(false);
+            if(reply.Length<13 || !reply.AsSpan(0,12).SequenceEqual(key)) throw new IOException("Nieaktualna sesja DTP");
+            if(reply[12]!=0) throw new DeviceException(reply[12]);
+            data=reply[13..];
+        }
+        else data=await c.RequestAsync(cmd,payload).ConfigureAwait(false);
         if (size!=null && data.Length!=size) throw new InvalidDataException($"DTP: oczekiwano {size} B");
         return data;
     }
@@ -87,6 +98,9 @@ public sealed partial class Tester : IAsyncDisposable
             Firmware=$"v{info[7]}.{info[6]}"; Build=ReadUInt32LittleEndian(info.AsSpan(8)).ToString();
             crc=ReadUInt16LittleEndian(info.AsSpan(12)); framing=ReadUInt16LittleEndian(info.AsSpan(14));
             Capabilities=ReadUInt32LittleEndian(await Ask(GET_CAPABILITIES,null,4));
+            if((Capabilities&0x40000)==0)throw new InvalidDataException("Wymagany DTP 1.1 z kontrolą sesji");
+            session=Guid.NewGuid().ToByteArray()[..8];token=0;
+            if(!(await Ask(5,session,8)).SequenceEqual(session))throw new IOException("Sesja DTP");
             if (!Demo)
             {
                 var previous=Config;
@@ -256,9 +270,11 @@ public sealed partial class Tester : IAsyncDisposable
         uint id=ReadUInt32LittleEndian(data.AsSpan(4));
         var s=id==Status.RunId?Status with {}:new Snapshot();
         Payload.Status(data,s);
-        if (pending!=id && s.Active && s.State is DeviceState.Running or DeviceState.Pausing or DeviceState.Paused)
+        if (pending!=id && (s.Active && s.State!=DeviceState.Initializing || id!=Status.RunId && s.State is DeviceState.Pass or DeviceState.Fail or DeviceState.Aborted))
         {
-            Config=await ReadConfig();
+            var active=await Ask(0x26,null,40);
+            Config=Payload.ReadConfig(active[..32],MHz);
+            Config.Timing.LoadSchedule(active[32..]);
             started=DateTimeOffset.Now;
             total=Operations(Config);pending=id;batch=null;aggregate=null;batchFinal=null;
             s.Message="Dołączono do testu • czas od połączenia";
@@ -274,9 +290,9 @@ public sealed partial class Tester : IAsyncDisposable
             {
                 s=live with { Masks=[..live.Masks], Hits=[..live.Hits], Verified=[..live.Verified], Records=[..live.Records], Dq=[..live.Dq] };
                 Payload.Status(data,s);
-                s.Phase=live.Phase; s.Algorithm=live.Algorithm;
+                s.Phase=live.Phase; s.Algorithm=live.Algorithm;s.MapComplete=true;
             }
-            else { s.Phase=live.Phase; s.Algorithm=live.Algorithm; }
+            else { s.Phase=live.Phase; s.Algorithm=live.Algorithm;s.MapComplete=true; }
         }
         else if(s.Active||save||id!=Status.RunId && terminal)
         {
@@ -290,7 +306,17 @@ public sealed partial class Tester : IAsyncDisposable
             if(total>0) s.Progress=Math.Clamp(100*((double)s.Reads+s.Writes)/total,0,100);
             await ReadDetails(s,terminal);
         }
-        if(s.State==DeviceState.Pass && (s.Errors>0 || s.Missed>0 || !s.Pll))
+        if(terminal || s.Active)
+        {
+            if(board==null)
+            {
+                var health=await Ask(0x25,null,8);
+                s.PllLosses=ReadUInt32LittleEndian(health);s.Interrupted=(health[4]&8)!=0;
+            }
+            Reconstruct(Config,s);
+        }
+        if(s.State==DeviceState.Pass && (!s.Complete || s.Errors>0 || s.Missed>0 || !s.Pll || s.Power ||
+            s.Presence!=(Config.SkipPresence?Presence.Unverified:Presence.Responding) || !s.Finished || s.Dq.Any(x=>x!=0) || s.Unique!=0 || s.Bits!=0))
         { s.State=DeviceState.Fault; s.Message="Niespójny status PASS";s.Complete=false; }
         Status=s;
         if(save)
@@ -317,7 +343,7 @@ public sealed partial class Tester : IAsyncDisposable
     void Accumulate(Snapshot part)
     {
         var a=aggregate!;
-        a.Complete&=part.Complete;
+        a.Complete&=part.Complete; a.Presence=(Presence)Math.Max((int)a.Presence,(int)part.Presence);
         a.Bits+=part.Bits; a.Errors+=part.Errors; a.Writes+=part.Writes; a.Reads+=part.Reads;
         a.Refreshes+=part.Refreshes; a.Missed+=part.Missed;
         a.Seconds+=part.Seconds; a.Dropped+=part.Dropped; a.First??=part.First;
@@ -329,16 +355,16 @@ public sealed partial class Tester : IAsyncDisposable
         {
             if(a.Masks[i]==0 && part.Masks[i]!=0)a.Unique++;
             a.Masks[i]|=part.Masks[i];
-            a.Verified[i]|=part.Verified[i];
+            a.Written[i]|=part.Written[i];a.Verified[i]|=part.Verified[i];
             a.Hits[i]=(byte)Math.Min(255,a.Hits[i]+part.Hits[i]);
         }
     }
     void FinishBatch(TestConfig c)
     {
         var s=aggregate!;
-        s.State=s.Errors>0?DeviceState.Fail:DeviceState.Pass;
+        s.State=s.Errors>0 || s.Presence>Presence.Responding?DeviceState.Fail:DeviceState.Pass;
         s.Algorithm="CUSTOM";s.Phase="Seria PC";s.Message="Suma serii PC; osobne Run ID w historii";
-        if(s.Complete)s.Progress=100;
+        if(s.Complete){s.Progress=100;s.Completed=[..s.Verified];}
         started=DateTimeOffset.Now-TimeSpan.FromSeconds(s.Seconds);
         Config=c;Status=s;batchFinal=s.RunId;batch=null;
     }
@@ -368,14 +394,9 @@ public sealed partial class Tester : IAsyncDisposable
         if(terminal)
         {
             var end=await Ask(GET_STATUS,null,64);
-            if(ReadUInt32LittleEndian(end.AsSpan(4))!=s.RunId) throw new InvalidDataException("Zmiana Run ID podczas pobierania");
-            bool all=s.State is DeviceState.Pass or DeviceState.Fail && total>0 && s.Reads+s.Writes>=total;
-            if (all)
-            {
-                for (int a=Config.Start;a<=Config.End;a++)
-                    if (Config.Column<0 || (a&255)==Config.Column) s.Verified[a]=1;
-            }
-            s.Complete=all;
+            if(end[0]!=(byte)s.State || ReadUInt32LittleEndian(end.AsSpan(4))!=s.RunId) throw new InvalidDataException("Zmiana Run ID podczas pobierania");
+            s.MapComplete=s.Masks.Count(x=>x!=0)==s.Unique;
+            for(int i=0;i<s.Masks.Length;i++) if(s.Masks[i]!=0 && s.Hits[i]==0)s.Hits[i]=1;
         }
         return;
         async Task<ErrorRecord> Record(byte index)

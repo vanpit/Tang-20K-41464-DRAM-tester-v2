@@ -103,7 +103,8 @@ internal sealed class Simulation
         slowMargin=new[] {sample*tick-165,(sample-s[1])*tick-111,(sample-s[0])*tick-132,
             (s[1]*tick-39)*4,(s[4]*tick-165)*2,((s[3]-s[1])*tick-118)*2,
             ((s[5]-s[4])*tick-104)*3,s[5]*tick-275}.Min();
-        State=new() { RunId=id, State=DeviceState.Running,Power=true,Pll=true,Pass=1,Algorithm=c.Algorithms[0] };
+        State=new() { Presence=c.SkipPresence?Presence.Unverified:scenario==2&&(c.DqMask&4)!=0?Presence.BusStuck:scenario==9?Presence.Suspect:Presence.Responding, RunId=id, State=DeviceState.Running,Power=true,Pll=true,Pass=1,Algorithm=c.Algorithms[0] };
+        if(!c.ContinueSuspect && State.Presence>Presence.Responding)Finish(DeviceState.Fail);
     }
     public void Pause(bool pause)
     {
@@ -148,6 +149,7 @@ internal sealed class Simulation
                 bool march=p.Algorithm is 2 or 11 or 12 or 13;
                 for(int sub=0;sub<p.Operations;sub++)
                 {
+                    s.Suboperation=sub;
                     bool write=march ? p.Index==0 || sub==1 : p.Index%2==0;
                     int datum=sub==0?value:15-value;
                     if (write) { memory[location]=(byte)datum; s.Writes++; }
@@ -176,7 +178,8 @@ internal sealed class Simulation
             if (++phaseIndex!=plan.Length) continue;
             if (!config.Continuous && s.Pass>=config.Runs)
             {
-                Finish(s.Errors==0?DeviceState.Pass:DeviceState.Fail);
+                s.Finished=true;
+                Finish(s.Errors==0&&s.Presence<=Presence.Responding?DeviceState.Pass:DeviceState.Fail);
                 return;
             }
             phaseIndex=0;

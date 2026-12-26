@@ -76,7 +76,13 @@ module phy(input fast,reset,req,input [15:0] addr,input [3:0] data,
      if(started)tick<=tick+1'b1;
      if(column_at)a<=ad[7:0];
      if(cas_at)begin cas<=0;oe<=write;end
-     if(sample_at)result<=din;
+     if(sample_at)begin
+       result<=din;
+       // synthesis translate_off
+       // Four-state simulation only. Fail closed even when expected == pull level.
+       if($isunknown(din))result<=~d;
+       // synthesis translate_on
+     end
      if(release_cas)begin cas<=1;oe<=1;end
      if(end_at)begin
        active<=0;started<=0;drive<=0;we<=1;ack<=sync[3];

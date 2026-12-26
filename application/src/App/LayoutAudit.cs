@@ -11,6 +11,8 @@ internal sealed partial class Shell
     void CheckLayout(string name, Action<string> log)
     {
         var before = assertions;
+        if(presenceMode.IsEffectivelyVisible && presenceMode.Bounds.Width>0)
+            Require(Box(presenceMode).Height==Box(suite).Height,"DUT selector height");
         void Require(bool ok, string error)
         {
             assertions++;

@@ -25,7 +25,7 @@ module dtp_top_tb;
     time first_cas,last_cas;
     reg [7:0] sampled;
     always @(posedge dut.start) starts=starts+1;
-    always @(negedge dram_cas) if(dram_power_sw) begin
+    always @(negedge dram_cas) if(dram_power_sw && dut.state==3) begin
         if(operations==0) first_cas=$time;
         last_cas=$time;
         operations=operations+1;

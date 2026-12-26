@@ -8,7 +8,7 @@ wire [15:0] address;
 wire [3:0] value;
 wire wr,finished,gap;
 wire [31:0] pass_no;
-sequence_engine s(clk,1'b0,start,advance,cfg,algo,phase,address,value,wr,finished,gap,pass_no);
+sequence_engine s(clk,1'b0,start,advance,cfg,algo,phase,address,value,wr,finished,gap,pass_no,);
 reg [3:0] mem[0:65535];
 reg seen[0:65535];
 integer i,n,span;

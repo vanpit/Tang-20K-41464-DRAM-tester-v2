@@ -3,7 +3,7 @@
 module sequence_engine(
  input clk,rst,start,advance, input [255:0] cfg,
  output reg [7:0] algo,phase,output reg [15:0] address,output reg [3:0] value,
- output reg wr,output reg finished,gap,output reg [31:0] pass_no);
+ output reg wr,output reg finished,gap,output reg [31:0] pass_no,output [3:0] cursor);
  wire [7:0] suite=cfg[7:0];
  wire [15:0] lo=cfg[47:32],hi=cfg[63:48],seed=cfg[95:80];
  wire [15:0] step=cfg[12]?16'd256:16'd1;
@@ -12,6 +12,7 @@ module sequence_engine(
  reg [1:0] subop;
  wire march=algo==2 || (algo>=11&&algo<=13);
  wire down=(march ? ((algo==11)?(phase==3||phase==4):phase==2) : 1'b0)^cfg[11];
+ assign cursor={finished,down,subop};
  wire last_addr=permute ? (address==(down?16'h9e36:16'h61c9)) : address==(down?lo:hi);
  wire last_row=address[7:0]==255 || address==hi || cfg[12];
  wire [15:0] delta=permute?16'h9e37:step;

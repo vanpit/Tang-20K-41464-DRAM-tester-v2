@@ -8,6 +8,8 @@ internal sealed partial class Shell
     Control SweepPage(bool retention)
     {
         string[] axes = ["Sample", "tRCD", "tRAS", "tCAS", "tRP", "tRC"];
+        var ticks = Check("Zakres w taktach PHY");
+        string AxisName(string name)=>name=="tRC"?"Koniec PHY":name=="tRP"?"RP min":name;
         var x = Pick(axes); var y = Pick(axes, 1);
         CheckBox heat = retention ? Check("") : matrixMode, log = Check("Skala logarytmiczna"), recheck = Check("Sprawdź granicę ponownie", true);
         NumericUpDown a = Num(retention ? 1 : 100), b = Num(retention ? 128 : 215), step = Num(retention ? 2 : 5, 1);
@@ -26,7 +28,12 @@ internal sealed partial class Shell
         var pointInfo = T("", 13, Muted, false, true);
         var controls = Stack(8, T(retention ? "Retencja" : "Charakterystyka", 18, Ink, true),
             Note(retention ? "Pomiar wiersz po wierszu, bez refresh podczas przerwy. Krok logarytmiczny to mnożnik." : "Próba eksperymentalna. Wynik dotyczy toru testera, nie stanowi certyfikacji klasy szybkości.", retention ? Lilac : Amber));
-        if (!retention) controls.Children.Add(Pair("PARAMETR X • ns", x));
+        if (!retention)
+        {
+            controls.Children.Add(Pair("PARAMETR X", x));
+            controls.Children.Add(ticks);
+            controls.Children.Add(Note("Domyślnie ns. tRC = koniec PHY, tRP = minimum. Handshake 27 MHz wydłuża odstęp RAS.", Amber));
+        }
         controls.Children.Add(Peers(Pair("OD", a), Pair("DO", b), Pair("KROK", step)));
         if (retention)
         {
@@ -34,7 +41,7 @@ internal sealed partial class Shell
         }
         else
         {
-            var second = Stack(8, Pair("PARAMETR Y • ns", y), Peers(Pair("OD", ya), Pair("DO", yb), Pair("KROK", ys)));
+            var second = Stack(8, Pair("PARAMETR Y", y), Peers(Pair("OD", ya), Pair("DO", yb), Pair("KROK", ys)));
             second.IsVisible = false; heat.IsCheckedChanged += (_, _) => second.IsVisible = heat.IsChecked == true;
             controls.Children.Add(heat); controls.Children.Add(second);
             threshold.ShowButtonSpinner = false;
@@ -51,8 +58,8 @@ internal sealed partial class Shell
         {
             if (p is null) return null; // container recycled by ListBox
             var r = p.Result;
-            return SheetRow(columns, [p.X.ToString("g"), p.Y?.ToString("g") ?? "",
-                r.Complete ? p.Accepted ? "PASS" : "FAIL" : "NIEPEŁNY",
+            return SheetRow(columns, [p.X.ToString("0.##"), p.Y?.ToString("0.##") ?? "",
+                p.Verdict.ToString(),
                 $"{r.Errors:N0}", $"{r.Unique:N0}", $"{r.Bits:N0}", p.Recheck ? "↻" : ""], false, 0, 1, 3, 4, 5);
         });
         table.ItemsSource = lines;
@@ -74,7 +81,8 @@ internal sealed partial class Shell
                 weakInfo.Text = earliest == null ? "Nie zaobserwowano utraty danych." : $"Komórki z pierwszym błędem przy {earliest.X:g} ms.";
             }
             else { map.Update(r, retention); weakInfo.Text = ""; }
-            detail.Text = $"{graph.XLabel}: {p.X:g}   " + (p.Y != null ? $"{graph.YLabel}: {p.Y:g}   " : "") +
+            detail.Text = $"X {p.Requested:0.###} → {p.X:0.###} (Δ {p.Delta:0.###}) • #{p.Trial}/{p.Required}\n" +
+               (p.Y != null ? $"Y {p.RequestedY:0.###} → {p.Y:0.###} • " : "") +
                $"{r.State}   •   {(r.Complete ? "pełny" : "niepełny")}\nAdresy {r.Unique:N0}   /   bity {r.Bits:N0}\nDQ0–3: {string.Join("  /  ", r.Dq)}";
         }
         table.SelectionChanged += (_, _) => Select(table.SelectedIndex);
@@ -87,10 +95,24 @@ internal sealed partial class Shell
             table.SelectedIndex = points.Count - 1;
             var valid = points.Where(t => t.Result.Complete).ToList();
             double? first = valid.Where(t => t.Result.Errors != 0).Min(t => (double?)t.X);
-            double? low = valid.Where(t => t.Accepted).Min(t => (double?)t.X);
-            double? boundary = valid.Where(t => !t.Accepted).Max(t => (double?)t.X);
-            summary.Text = retention ? $"Pierwsza utrata danych: {first?.ToString("g") ?? "—"} ms   •   próby: {points.Count}" :
-                $"Min. PASS: {low?.ToString("g") ?? "—"} ns   •   Maks. FAIL: {boundary?.ToString("g") ?? "—"} ns   •   Δ {(low - boundary)?.ToString("g") ?? "—"} ns   •   próby: {points.Count}";
+            foreach(var group in points.GroupBy(q=>q.Key))
+            {
+                var grade=Tester.Classify(group);
+                foreach(var sample in group)sample.Verdict=grade;
+            }
+            var boundaries=new List<string>();
+            foreach(var row in points.DistinctBy(q=>q.Key).GroupBy(q=>q.Y))
+            {
+                var sorted=row.OrderBy(q=>q.X).ToArray();
+                for(int j=1;j+1<sorted.Length;j++)
+                    if(sorted[j].Verdict==Grade.PASS && sorted[j-1].Verdict==Grade.FAIL && sorted[j+1].Verdict==Grade.FAIL)
+                        foreach(var sample in points.Where(q=>q.Key==sorted[j].Key))sample.Verdict=Grade.MARGINAL;
+                double? low=sorted.Where(q=>q.Verdict==Grade.PASS).Min(q=>(double?)q.X);
+                double? last=sorted.Where(q=>q.Verdict is Grade.FAIL or Grade.MARGINAL).Max(q=>(double?)q.X);
+                boundaries.Add($"{(row.Key.HasValue?$"Y {row.Key:0.##} • ":"")}min PASS {low?.ToString("0.##")??"—"} • ostatni niestabilny {last?.ToString("0.##")??"—"} • krok {p.Resolution:F3} ns");
+            }
+            for(int j=0;j<lines.Count;j++)if(lines[j].Key==p.Key)lines[j]=points[j];
+            summary.Text=retention?$"Pierwsza utrata danych: {first?.ToString("0")??"—"} ms":string.Join("\n",boundaries);
             pointInfo.Text = $"{points.Count} pkt"; graph.InvalidateVisual(); Refresh();
         });
         async Task Begin()
@@ -100,12 +122,14 @@ internal sealed partial class Shell
             {
                 var config = ReadConfig() with { Start = lo.Hex(), End = hi.Hex(), MinColumn = 0, MaxColumn = 255, Column = -1, Pattern = pat.Hex(), Continuous = false, ErrorLimit = 0 };
                 var plan = new SweepPlan(retention ? "Retention" : (string)x.SelectedItem!, a.N(), b.N(), step.N(), repeats.N(), log.IsChecked == true,
-                    heat.IsChecked == true ? (string)y.SelectedItem! : null, ya.N(), yb.N(), ys.N(), threshold.N(), !retention && recheck.IsChecked == true);
+                    heat.IsChecked == true ? (string)y.SelectedItem! : null, ya.N(), yb.N(), ys.N(), threshold.N(), !retention && recheck.IsChecked == true, !retention && ticks.IsChecked==true);
                 if (plan.X == plan.Y) throw new ArgumentException("Osie muszą być różne.");
                 vm.Sweep = new(); vm.Say("Trwa seria pomiarowa…"); Refresh();
-                graph.XLabel = retention ? "Retencja [ms]" : plan.X + " [ns]"; graph.YLabel = plan.Y == null ? "Błędy" : plan.Y + " [ns]";
+                graph.XLabel = retention ? "Retencja [ms]" : AxisName(plan.X) + " [ns]"; graph.YLabel = plan.Y == null ? "Błędy" : AxisName(plan.Y) + " [ns]";
                 lines.Clear(); points.Clear(); graph.InvalidateVisual(); map.Update(new());
-                summary.Text = "Pomiar…"; detail.Text = "Oczekiwanie na wynik";
+                var planned=Tester.Prepare(config,plan);
+                summary.Text=$"{planned.Count(q=>!q.Point.Invalid)*plan.Runs} prób + weryfikacja granic";
+                await Task.Yield(); detail.Text = "Oczekiwanie na wynik";
                 await Device.SweepAsync(config, plan, progressReporter, vm.Sweep.Token);
                 vm.Say("Seria zakończona.");
             }
@@ -168,7 +192,7 @@ internal sealed class SweepPlot : Control
             foreach (var p in Points)
             {
                 var pos = new Point(60 + cellW * Array.IndexOf(xs, p.X), 22 + cellH * Array.IndexOf(ys, p.Y!.Value));
-                var color = !p.Result.Complete ? Muted : p.Accepted ? Mint : Red;
+                var color = p.Verdict switch {Grade.MARGINAL=>Amber,Grade.PASS=>Mint,Grade.FAIL=>Red,_=>Muted};
                 dc.DrawRectangle(color, null, new Rect(pos.X, pos.Y, Math.Max(1, cellW - 2), Math.Max(1, cellH - 2)), 2, 2);
                 positions.Add(new Point(pos.X + cellW / 2, pos.Y + cellH / 2));
             }
@@ -185,7 +209,7 @@ internal sealed class SweepPlot : Control
         foreach (var p in Points)
         {
             var pos = new Point(60 + w * (p.X - min) / (max - min), 22 + h * (1 - ((p.Y ?? p.Result.Errors) - lo) / (hi - lo)));
-            var color = !p.Result.Complete ? Muted : p.Accepted ? Mint : Red;
+            var color = p.Verdict switch {Grade.MARGINAL=>Amber,Grade.PASS=>Mint,Grade.FAIL=>Red,_=>Muted};
             if (positions.Count > 0 && !p.Recheck) dc.DrawLine(line, positions[^1], pos);
             dc.DrawEllipse(color, null, pos, 5, 5);
             positions.Add(pos);

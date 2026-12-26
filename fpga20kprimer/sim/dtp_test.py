@@ -106,7 +106,7 @@ def integration(directory):
         lines = subprocess.check_output([*bridge, "top", "encode", str(mhz)], text=True).splitlines()
         stimuli = []
         for i,line in enumerate(lines):
-            if i==4:
+            if i==5:
                 stimuli.append(257)  # exercise replay even after autonomous completion
             stimuli.extend([*bytes.fromhex(line), 256])
         replies, counts = run(directory, stimuli, top_mhz=mhz)

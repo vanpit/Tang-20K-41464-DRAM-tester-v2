@@ -17,6 +17,7 @@ wire [511:0] snapshot;
 wire [31:0] run_id;
 wire [7:0] state,event_id,a;
 wire power,enabled,busy,cell_done,error,clearing,ras,cas,we,oe,dir,disabled,drive,trigger;
+wire [63:0] health;
 controller dut(.*);
 tri [3:0] dq;
 assign dq=drive?dout:4'bz;
@@ -42,7 +43,7 @@ always @(negedge ras)begin
    if(last_ref[a]>began&&$time-last_ref[a]>4000000&&!cfg[9])$fatal(1,"refresh overdue");
    last_ref[a]=$time;
  end
- if(!dut.tx_ref&&dut.algo==15)begin
+ if(state==3&&!dut.tx_ref&&dut.algo==15)begin
     if(!we)last_write=$time;
     else if(dut.tx_addr[7:0]==0)begin
       gaps=gaps+1;$display("retention row %h: %0d ns",a,$time-last_write);
@@ -60,7 +61,7 @@ begin
  wait(!busy);@(negedge clk);
  if(state!==expected_state||power||enabled||!disabled||drive||dut.late!=0)
     $fatal(1,"state=%d expected %d err %d",state,expected_state,dut.errors);
- if(state==8 && (!dut.errors||!dut.distinct_count||!count))$fatal(1,"statistics");
+ if(state==8 && dut.presence<=1 && (!dut.errors||!dut.distinct_count||!count))$fatal(1,"statistics");
  n=n+1;
  $display("PASS case=%0d alg=%d fault=%d state=%d ns=%0d reads=%0d writes=%0d errors=%0d refresh=%0d",n,cfg[7:0],fault,state,$time-began,dut.reads,dut.writes,dut.errors,dut.refreshes);
 end endtask
@@ -88,6 +89,7 @@ initial begin
     end
     check_end(7);if(dut.reads!=640||dut.writes!=704)$fatal;
  end
+ cfg[15]=1; // continue diagnostic coverage even on a failed sanity check
  for(i=1;i<=11;i=i+1)begin
     bad=i==5?65535:0;
     cfg[47:32]=i==5?65520:0;
@@ -106,16 +108,25 @@ initial begin
  repeat(110000)@(negedge clk);if(dut.refreshes<256)$fatal;
  resume=1;@(negedge clk);resume=0;check_end(7);
  launch(3,15,0);wait(!cas);@(negedge clk);fast_rst=1;rst=1;repeat(5)@(negedge clk);
- if(power||enabled||drive||!disabled||state!=10)$fatal;
+ if(health[31:0]!=1||!health[35]||power||enabled||drive||!disabled||state!=10)$fatal;
  rst=0;fast_rst=0;launch(3,15,0);check_end(7);
+ cfg[15]=0;
  for(i=13;i<=15;i=i+2)begin
-    access_ns=i==15?230:150;launch(3,0,i);wait(invalid);@(negedge clk);stop=1;@(negedge clk);stop=0;check_end(9);
+    access_ns=i==15?230:150;launch(3,0,i);check_end(8);if(!invalid||!dut.mismatch)$fatal;
  end
- fault=0;access_ns=150;
+ access_ns=150;
+ for(i=16;i<=19;i=i+1)begin
+   launch(4,3,i);check_end(8);if(dut.reads||dut.writes||dut.presence<2)$fatal;
+   launch(3,3,i);check_end(8);
+ end
+ cfg[15]=1;launch(4,3,16);check_end(8);
+ if(dut.errors||dut.reads!=4||dut.presence!=2)$fatal;
+ cfg[15]=0;cfg[19:16]=11;launch(4,3,19);check_end(7);
+ cfg[19:16]=15;fault=0;access_ns=150;
  @(negedge clk);manual=1;@(negedge clk);manual=0;began=$time;wait(state==2);
  cell_write=1;@(negedge clk);cell_valid=1;@(negedge clk);cell_valid=0;wait(cell_done);
  @(negedge clk);cell_write=0;cell_valid=1;@(negedge clk);cell_valid=0;wait(cell_done);
- if(snapshot[119:112]!=12)$fatal(1,"manual read");
+ if(snapshot[115:112]!=12)$fatal(1,"manual read");
  @(negedge clk);stop=1;@(negedge clk);stop=0;check_end(0);
  cfg[8]=1;launch(4,0,0);wait(dut.pass_no==5);@(negedge clk);stop=1;@(negedge clk);stop=0;check_end(9);
  cfg[8]=0;cfg[9]=1;launch(1,0,0);wait(dut.gap);repeat(108000)@(negedge clk);

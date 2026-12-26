@@ -18,6 +18,15 @@ for mhz in map(int,sys.argv[1:] or [189]):
     sp.run([zig,'c++','-std=c++20','-O2','-I.','-I',inc,'-I',inc/'vltstd',f'-DMULT={mhz//27}',
             'model.cpp',inc/'verilated.cpp',inc/'verilated_threads.cpp',Path(__file__).with_suffix('.cpp').resolve(),
             '-o','full.exe'],cwd=out,check=True)
+    if os.getenv('BENCH'):
+        from concurrent.futures import ThreadPoolExecutor
+        def bench(pair):
+            return sp.check_output([out/'full.exe',*map(str,pair)],cwd=out,text=True)
+        with ThreadPoolExecutor(6) as pool:
+            with (root/f'fpga20kprimer/reports/{os.environ["BENCH"]}-bench.txt').open('w') as log:
+                for line in pool.map(bench,[(alg,ns) for ns in [80,100,120,150] for alg in [3,1,2,11,0,16]]):
+                    print(line,file=log,flush=True)
+        continue
     result=sp.check_output([out/'full.exe'],cwd=out,text=True)
     print(result,flush=True)
     (root/f'fpga20kprimer/reports/full-{mhz}.txt').write_text(result)

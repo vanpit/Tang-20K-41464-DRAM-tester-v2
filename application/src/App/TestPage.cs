@@ -4,6 +4,7 @@ internal sealed partial class Shell
 {
     readonly TextBox marking = Edit("41464"), manufacturer = Edit(), code = Edit(), identifier = Edit(), comment = Edit(),
         from = Edit("0000"), to = Edit("FFFF"), mask = Edit("F"), seed = Edit("4146");
+    readonly ComboBox presenceMode = Pick(["DUT: przerwij po błędzie","DUT: kontynuuj diagnostykę","LAB: pomiń kontrolę DUT"], 1);
     readonly ComboBox suite = Pick(TestConfig.Suites, 2), scenario = Pick(Tester.Scenarios, 5),
         errorMode = Pick(["Kontynuuj", "Zatrzymaj po pierwszym", "Limit błędów"]);
     readonly CheckBox delay = Check("Przerwa 4 ms"), refresh = Check("Refresh", true),
@@ -63,7 +64,7 @@ internal sealed partial class Shell
         refresh.IsCheckedChanged += (_, _) => warning.IsVisible = refresh.IsChecked != true;
         warning.IsVisible = false;
         errorMode.SelectionChanged += (_, _) => limit.IsVisible = errorMode.SelectedIndex == 2; limit.IsVisible = false;
-        var advanced = Stack(8, Peers(Pair("Od • HEX", from), Pair("Do • HEX", to)),
+        var advanced = Stack(8, presenceMode, Peers(Pair("Od • HEX", from), Pair("Do • HEX", to)),
             Peers(Pair("Kol. min", minCol), Pair("Kol. maks.", maxCol)),
             Peers(Pair("DQ • HEX", mask), Pair("Seed • HEX", seed)), reverse,
             Peers(Pair("Retencja • ms", retMs), Pair("Wzorzec", pattern)));
@@ -152,6 +153,7 @@ internal sealed partial class Shell
         SetSuite(c); SetProfile(c.Timing, c.Suite == "CUSTOM");
         marking.Text = c.Marking; manufacturer.Text = c.Manufacturer; identifier.Text = c.Identifier;
         comment.Text = c.Comment; code.Text = c.DateCode;
+        presenceMode.SelectedIndex=c.SkipPresence?2:c.ContinueSuspect?1:0;
         delay.IsChecked = c.Delay4Ms; runs.Value = c.Runs; reverse.IsChecked = c.Reverse;
         errorMode.SelectedIndex = c.ErrorLimit > 1 ? 2 : c.ErrorLimit; limit.Value = Math.Max(1, c.ErrorLimit);
         from.Text = c.Start.ToString("X4"); to.Text = c.End.ToString("X4"); mask.Text = c.DqMask.ToString("X");
@@ -169,6 +171,7 @@ internal sealed partial class Shell
         Suite = (string)suite.SelectedItem!,
         Algorithms = order.Where(s => enabled[s].IsChecked == true).ToArray(),
         Refresh = refresh.IsChecked == true,
+        SkipPresence=presenceMode.SelectedIndex==2, ContinueSuspect=presenceMode.SelectedIndex==1,
         Delay4Ms = delay.IsChecked == true,
         Runs = runs.N(),
         Continuous = continuous.IsChecked == true,
@@ -214,10 +217,12 @@ internal sealed partial class Shell
         pause.IsEnabled = vm.Connected && vm.Sweep == null && !Device.Config.Delay4Ms && !Device.Config.Algorithms.Contains("Retention")
             && s.State is DeviceState.Running or DeviceState.Paused;
         state.Text = vm.Connected ? s.State.ToString().ToUpperInvariant() : "OFFLINE";
+        if(s.State==DeviceState.Pass && s.Presence!=Presence.Responding)state.Text="LAB • BEZ KONTROLI";
         state.Foreground = !vm.Connected ? Muted : s.State switch { DeviceState.Fail or DeviceState.Fault => Red, DeviceState.Aborted or DeviceState.Paused => Amber, _ => Mint };
         algorithm.Text = string.IsNullOrEmpty(s.Algorithm) ? "Przebieg testu" : s.Algorithm;
         phase.Text = s.State == DeviceState.Fault ? s.Message : s.Phase.Length == 0 ? "Oczekiwanie na test" : $"{(s.Reverse ? "↓" : "↑")}   {s.Phase}   •   0x{s.Address:X4}";
-        phase.TextTrimming = TextTrimming.CharacterEllipsis; ToolTip.SetTip(phase, phase.Text);
+        phase.TextTrimming = TextTrimming.CharacterEllipsis; if(s.RunId!=0) phase.Text=$"{s.Presence} • {phase.Text}";
+        ToolTip.SetTip(phase, $"{phase.Text} • sub {s.Suboperation} • operacja {s.Reads+s.Writes} • utraty PLL {s.PllLosses} • przerwany: {s.Interrupted}");
         pass.Text = s.RunId == 0 ? "Przebieg —   •   Run —" : $"Przebieg {s.Pass} / {(Device.Config.Continuous ? "∞" : Device.Config.Runs)}   •   Run {s.RunId}";
         progress.Value = s.Progress; percent.Text = $"{s.Progress:F1} %";
         elapsed.Text = TimeSpan.FromSeconds(s.Seconds).ToString(s.Seconds >= 86400 ? @"d\.hh\:mm\:ss\.f" : @"hh\:mm\:ss\.f");

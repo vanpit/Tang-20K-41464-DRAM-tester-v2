@@ -17,9 +17,9 @@ public sealed partial class Tester
         throw new ArgumentException("Zbyt wiele punktów");
     }
 
-    public async Task SweepAsync(TestConfig config,SweepPlan plan,IProgress<SweepPoint> progress,CancellationToken token)
+    public record Setting(TestConfig Config,SweepPoint Point);
+    public static List<Setting> Prepare(TestConfig config,SweepPlan plan)
     {
-        if (sweeping || Status.Active) throw new InvalidOperationException("Test jest aktywny");
         if (plan.X==plan.Y || plan.Runs is <1 or >65536 || plan.Threshold<0) throw new ArgumentException("Nieprawidłowy plan");
         var xs=Axis(plan.From,plan.To,plan.Step,plan.Log).ToArray();
         double?[] ys=plan.Y==null?[null]:Axis(plan.YFrom,plan.YTo,plan.YStep).Select(y=>(double?)y).ToArray();
@@ -28,25 +28,15 @@ public sealed partial class Tester
         if (retention && (plan.Y!=null || xs.Any(x=>x is <1 or >1000)))
             throw new ArgumentException("Retencja: 1–1000 ms, jedna oś");
         var baseline=Payload.Copy(config) with { Suite="CHARACTERIZATION", Algorithms=[retention?"Retention":"Checkerboard"],
-            Runs=plan.Runs, Continuous=false, Delay4Ms=false, ErrorLimit=0, Reverse=false, Refresh=true };
-        sweeping=true;
-        try
+            Runs=1, Continuous=false, Delay4Ms=false, ErrorLimit=0, Reverse=false, Refresh=true };
+        List<Setting> result=[];
+        HashSet<string> ids=[];
+        foreach(var rawY in ys)
+        foreach(var rawX in xs)
         {
-            foreach(var y in ys)
-            {
-                double? lowest=null;
-                foreach(var x in xs)
-                {
-                    if (await Point(x,y,false) && (!lowest.HasValue || x<lowest)) lowest=x;
-                }
-                if(plan.Recheck && lowest.HasValue) await Point(lowest.Value,y,true);
-            }
-        }
-        finally { sweeping=false; }
-
-        async Task<bool> Point(double x,double? y,bool recheck)
-        {
-            token.ThrowIfCancellationRequested();
+            double unit=retention||!plan.Ticks?1:1000/config.Timing.MHz;
+            double x=rawX*unit;
+            double? y=rawY*unit;
             var c=Payload.Copy(baseline);
             if(retention) c.RetentionMs=(int)Math.Round(x);
             else
@@ -63,35 +53,87 @@ public sealed partial class Tester
                 if (!Fixed("tRAS")) v["tRAS"]=Math.Max(v["tRAS"],(t.Ticks(v["tRCD"])+t.Ticks(v["tCAS"])+Math.Max(3,t.Ticks(v["tWR"])))*tick);
                 if (Fixed("tRP")) { v["Turnaround"]=115; if(!Fixed("tRC")) v["tRC"]=0; }
                 if (Fixed("tRC")) { if(!Fixed("tRP")) v["tRP"]=115; v["Turnaround"]=115; }
-                var errors=t.Validate();
-                var schedule=t.Schedule();
-                if (errors.Length>0 || Fixed("tRP") && schedule[5]-schedule[4]!=t.Ticks(v["tRP"]) ||
-                    Fixed("tRC") && schedule[5]!=t.Ticks(v["tRC"]))
-                {
-                    progress.Report(new(x,y,new(){ State=DeviceState.Aborted,Message=errors.FirstOrDefault()??"Ograniczenie PHY" },false,recheck));
-                    return false;
-                }
             }
-            try
+            var profile=c.Timing;
+            var schedule=profile.Schedule();
+            int Effective(string key)=>key switch
             {
-                await StartAsync(c);
-                while(Status.Active)
-                {
-                    await Task.Delay(Demo?1:80,token);
-                    await PollAsync();
-                }
-            }
-            catch(OperationCanceledException)
+                "Retention"=>c.RetentionMs,"Sample"=>schedule[2],"tRCD"=>schedule[1],
+                "tCAS"=>schedule[3]-schedule[1],"tRAS"=>schedule[4],"tRC"=>schedule[5],
+                "tRP"=>schedule[5]-schedule[4],_=>throw new ArgumentException("Nieznana oś")
+            };
+            bool Changed(string key,double requested)=>!retention&&Effective(key)!=profile.Ticks(requested);
+            bool invalid=profile.Validate().Length>0||Changed(plan.X,x)||plan.Y!=null&&Changed(plan.Y,y!.Value);
+            double resolution=retention?1:1000/profile.MHz;
+            int tx=Effective(plan.X);
+            int? ty=plan.Y==null?null:Effective(plan.Y);
+            string edges=Convert.ToHexString(schedule);
+            string id=invalid?$"invalid:{x}:{y}":$"{profile.MHz}:{Convert.ToHexString(Payload.Config(c))}:{edges}";
+            if(!ids.Add(id))continue;
+            result.Add(new(c,new(tx*resolution,ty*resolution,new(),false,false,x,y,profile.MHz,id,1,plan.Runs,
+                invalid,tx,ty,edges,resolution){Verdict=invalid?Grade.INVALID:Grade.UNTESTED}));
+        }
+        if(result.Count*(long)plan.Runs>1024)throw new ArgumentException("Maksymalnie 1024 próby z mapami");
+        return result;
+    }
+
+    public static Grade Classify(IEnumerable<SweepPoint> group)
+    {
+        var g=group.ToArray();
+        if(g.Length==0)return Grade.UNTESTED;
+        if(g.Any(p=>p.Invalid))return Grade.INVALID;
+        if(g.Length<g[0].Required || g.Any(p=>!p.Result.Complete))return Grade.INCOMPLETE;
+        return g.All(p=>p.Accepted)?Grade.PASS:g.Any(p=>p.Accepted)?Grade.MARGINAL:Grade.FAIL;
+    }
+
+    public async Task SweepAsync(TestConfig config,SweepPlan plan,IProgress<SweepPoint> progress,CancellationToken token)
+    {
+        if(sweeping||Status.Active)throw new InvalidOperationException("Test jest aktywny");
+        var settings=Prepare(config,plan);
+        sweeping=true;
+        try
+        {
+            foreach(var row in settings.GroupBy(s=>s.Point.Y))
             {
-                if(Connected && Status.Active) await StopAsync();
-                progress.Report(new(x,y,Status with { Complete=false },false,recheck));
-                throw;
+                List<Setting> passed=[];
+                foreach(var setting in row)
+                {
+                    if(setting.Point.Invalid){progress.Report(setting.Point);continue;}
+                    if(await Measure(setting,false)==Grade.PASS)passed.Add(setting);
+                }
+                if(plan.Recheck)
+                    foreach(var candidate in passed.OrderBy(p=>p.Point.X))
+                        if(await Measure(candidate,true)==Grade.PASS)break;
             }
-            var result=Status;
-            bool accepted=result.Complete && result.Errors<=plan.Threshold;
-            progress.Report(new(x,y,result,accepted,recheck));
-            if(result.State==DeviceState.Fault) throw new InvalidOperationException("Awaria urządzenia: "+result.Message);
-            return accepted;
+        }
+        finally {sweeping=false;}
+
+        async Task<Grade> Measure(Setting setting,bool recheck)
+        {
+            List<SweepPoint> trials=[];
+            for(int i=1;i<=plan.Runs;i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var point=setting.Point with {Trial=i,Recheck=recheck};
+                try
+                {
+                    await StartAsync(setting.Config);
+                    while(Status.Active){await Task.Delay(Demo?1:80,token);await PollAsync();}
+                }
+                catch
+                {
+                    if(Connected&&Status.Active)await StopAsync();
+                    progress.Report(point with {Result=Status with {Complete=false},Verdict=Grade.INCOMPLETE});
+                    throw;
+                }
+                bool ok=Status.Complete && Status.Errors<=plan.Threshold && Status.Presence==Presence.Responding;
+                point=point with {Result=Status,Accepted=ok};
+                trials.Add(point);
+                point.Verdict=Classify(trials);
+                progress.Report(point);
+                if(Status.State==DeviceState.Fault)throw new InvalidOperationException("Awaria: "+Status.Message);
+            }
+            return Classify(trials);
         }
     }
 }

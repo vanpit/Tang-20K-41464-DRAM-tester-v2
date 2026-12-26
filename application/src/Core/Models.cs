@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 namespace DramTester.Core;
 
 public enum DeviceState { Off, Initializing, Ready, Running, Pausing, Paused, Stopping, Pass, Fail, Aborted, Fault }
+public enum Presence { Unverified, Responding, NoResponse, BusStuck, Suspect }
 public record TestConfig
 {
     public string Manufacturer { get; set; } = "";
@@ -13,6 +14,8 @@ public record TestConfig
     public string Suite { get; set; } = "STANDARD";
     public string[] Algorithms { get; set; } = ["XOR", "MATS+", "March C-"];
     public TimingProfile Timing { get; set; } = TimingProfile.Create(100);
+    public bool SkipPresence { get; set; }
+    public bool ContinueSuspect { get; set; } = true;
     public bool Delay4Ms { get; set; }
     public bool Refresh { get; set; } = true;
     public int Runs { get; set; } = 1;
@@ -55,6 +58,14 @@ public record ErrorRecord(uint RunId, int Pass, string Algorithm, string Phase, 
 
 public record Snapshot
 {
+    public Presence Presence { get; set; }
+    public uint PllLosses { get; set; }
+    public bool Interrupted { get; set; }
+    public int Suboperation { get; set; }
+    public bool Finished { get; set; }
+    public byte[] Written { get; set; } = new byte[65536];
+    public byte[] Completed { get; set; } = new byte[65536];
+    public bool MapComplete { get; set; }
     public DeviceState State { get; set; }
     public string Message { get; set; } = "";
     public uint RunId { get; set; }
@@ -89,6 +100,14 @@ public record Snapshot
 public record Session(DateTimeOffset Started, bool Demo, TestConfig Config, Snapshot Result, string Firmware, string Build, double MHz, string Version, int Scenario);
 public record HistoryItem(long Id, DateTimeOffset Started, string Marking, string Identifier, string Result, long Errors, int Speed, double Seconds);
 public record SweepPlan(string X, double From, double To, double Step, int Runs = 1, bool Log = false,
-    string? Y = null, double YFrom = 0, double YTo = 0, double YStep = 1, int Threshold = 0, bool Recheck = false);
-public record SweepPoint(double X, double? Y, Snapshot Result, bool Accepted, bool Recheck = false);
+    string? Y = null, double YFrom = 0, double YTo = 0, double YStep = 1, int Threshold = 0, bool Recheck = false, bool Ticks = false);
+public enum Grade { UNTESTED, INVALID, INCOMPLETE, FAIL, MARGINAL, PASS }
+public record SweepPoint(double X, double? Y, Snapshot Result, bool Accepted, bool Recheck = false,
+    double Requested=0,double? RequestedY=null,double MHz=0,string Key="",int Trial=1,int Required=1,
+    bool Invalid=false, int Ticks=0,int? TicksY=null,string Schedule="",double Resolution=1)
+{
+    public double Delta=>X-Requested;
+    public double? DeltaY=>Y-RequestedY;
+    public Grade Verdict { get; set; }
+}
 public record TimingRow(string Name, double Requested, int Ticks, double Effective, double Delta, string Status);

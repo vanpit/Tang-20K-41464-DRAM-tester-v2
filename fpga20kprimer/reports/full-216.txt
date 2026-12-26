@@ -1,1 +1,1 @@
-216 MHz state=7 read=655360 written=720896 refresh=63641 max_row_us=3413.333 op_ns=592.593 suite_ms=851.313444
+216 MHz state=7 read=655360 written=720896 refresh=63641 max_row_us=3413.333 op_ns=592.593 suite_ms=851.340148

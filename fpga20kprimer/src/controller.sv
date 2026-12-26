@@ -5,7 +5,7 @@ module controller #(parameter MULT=7)(
  output [255:0] dq_counts,output [511:0] snapshot,output reg [31:0] run_id,
  output reg [7:0] state,output reg power,enabled,output busy,cell_done,error,clearing,
  output reg [7:0] event_id,
- output ras,cas,we,oe,dir,disabled,drive,output [7:0] a,output trigger,output [3:0] dout,input [3:0] din);
+ output ras,cas,we,oe,dir,disabled,drive,output [7:0] a,output trigger,output [3:0] dout,input [3:0] din,output [63:0] health);
  localparam OFF=0,INIT=1,READY=2,RUN=3,PAUSING=4,PAUSED=5,STOPPING=6,COMPLETE=7,FAILED=8,ABORTED=9,FAULT=10;
  // Survives a warm loss of lock. Initial value is loaded at FPGA configuration.
  reg has_locked=0;
@@ -31,11 +31,38 @@ module controller #(parameter MULT=7)(
  wire [63:0] reads,writes,errors,bits;
  wire [31:0] distinct_count,drops;
  wire done=outstanding&&ack_sync[1]==req;
- wire advance=done&&!tx_ref&&!manual_mode;
+ wire [3:0] cursor;
+ // 27 MHz supervisor: rst is asynchronously asserted and synchronously released by LOCK.
+ reg previous_lock=0, interrupted=0;
+ reg [31:0] losses=0;
+ always @(posedge clk)begin
+   previous_lock<=!rst;
+   if(previous_lock&&rst)begin
+     if(!(&losses))losses<=losses+1'b1;
+     interrupted<=busy&&!manual_mode;
+   end
+ end
+ reg probing;
+ reg [5:0] probe_index;
+ reg [3:0] seen_high,seen_low,mismatch;
+ reg [2:0] presence; // 0 unchecked, 1 responsive, 2 constant, 3 stuck bit, 4 inconsistent
+ assign health={10'b0,probe_index,mismatch,seen_high,seen_low,interrupted,|losses,2'b0,losses};
+ wire advance=done&&!tx_ref&&!manual_mode&&!probing;
+ function automatic [3:0] pattern(input [2:0] group);
+   case(group)
+    0:pattern=0;1:pattern=15;2:pattern=5;3:pattern=10;4:pattern=3;default:pattern=12;
+   endcase
+ endfunction
+ // Four writes before any read. The final drive differs from the first expected nibble.
+ wire [3:0] probe_data=pattern(probe_index[5:3]) ^ { {2{probe_index[0]}},{2{probe_index[1]}} };
+ wire [15:0] probe_addr={ {8{probe_index[1]}},{8{probe_index[0]}} };
+ wire [3:0] changed=seen_low&seen_high;
+ wire [3:0] probe_diff=(captured^tx_data)&cfg[19:16];
+
  assign busy=stage!=IDLE;
  assign cell_done=done&&!tx_ref&&manual_mode;
- assign snapshot={late,refreshes,drops,distinct_count,bits,errors,writes,reads,8'd1,4'b0,captured,addr,pass_no,run_id,7'b0,power,phase,algo,state};
- sequence_engine seq(clk,rst,start,advance,cfg,algo,phase,addr,value,wr,finished,gap,pass_no);
+ assign snapshot={late,refreshes,drops,distinct_count,bits,errors,writes,reads,4'b0,presence,!rst,cursor,captured,addr,pass_no,run_id,7'b0,power,phase,algo,state};
+ sequence_engine seq(clk,rst,start,advance,cfg,algo,phase,addr,value,wr,finished,gap,pass_no,cursor);
  diagnostics #(.MULT(MULT)) stats(clk,rst,start,busy,advance,tx_wr,tx_addr,tx_data,captured,cfg[19:16],
     run_id,pass_no,algo,phase,timing[23:16],index,lookup,nibble,record,count,reads,writes,errors,bits,
     distinct_count,drops,dq_counts,error,clearing);
@@ -60,6 +87,7 @@ module controller #(parameter MULT=7)(
    ack_sync<={ack_sync[0],return_ack};captured<=return_value;old_phase<=phase;
    event_id<=0;settle<=advance;
    if(rst)begin
+     probing<=0;presence<=0;probe_index<=0;seen_high<=0;seen_low<=0;mismatch<=0;
      stage<=IDLE;state<=has_locked?FAULT:OFF;power<=0;enabled<=0;outstanding<=0;req<=0;
      if(!has_locked)run_id<=0;timer<=0;manual_mode<=0;manual_pending<=0;
      late<=0;refreshes<=0;tx_ref<=0;tx_wr<=0;tx_addr<=0;tx_data<=0;
@@ -75,6 +103,8 @@ module controller #(parameter MULT=7)(
      end
      case(stage)
        IDLE:if(start||manual)begin
+         probing<=!manual&&!cfg[14];probe_index<=0;presence<=0;
+         seen_high<=0;seen_low<=0;mismatch<=0;
          manual_mode<=manual;manual_pending<=0;
          if(start)begin run_id<=run_id+1'b1;event_id<=2;refreshes<=0;late<=0;end
          state<=INIT;stage<=POWER_ON;terminal<=OFF;
@@ -82,9 +112,21 @@ module controller #(parameter MULT=7)(
        POWER_ON:begin power<=1;timer<=cfg[191:176]*27;stage<=STABLE;end
        STABLE:if(timer==0)begin enabled<=1;timer<=cfg[207:192]*27;stage<=ENABLE;end
        ENABLE:if(timer==0)begin init_left<=cfg[175:168];stage<=INITIALIZE;end
-       INITIALIZE:if(!outstanding)begin
+       INITIALIZE:if(done&&probing&&!tx_ref)begin
+         probe_index<=probe_index+1'b1;
+         if(!tx_wr)begin
+           seen_high<=seen_high|captured;seen_low<=seen_low|~captured;
+           mismatch<=mismatch|probe_diff;
+         end
+       end else if(!outstanding)begin
          if(init_left!=0)begin
            launch(1,{init_left,8'b0},0,0);init_left<=init_left-1'b1;
+         end else if(probing&&probe_index<48)begin
+           launch(0,probe_addr,!probe_index[2],probe_data);
+         end else if(probing)begin
+           probing<=0;
+           presence<=!mismatch?1:!(changed&cfg[19:16])?2:|(cfg[19:16]&~changed)?3:4;
+           if(|mismatch&&!cfg[15])begin stage<=DRAIN;state<=STOPPING;terminal<=FAILED;end
          end else if(!clearing)begin
            state<=manual_mode?READY:RUN;stage<=TEST;row<=0;budget<=cfg[159:144];
            watchdog<=270000000;event_id<=1;
@@ -117,7 +159,7 @@ module controller #(parameter MULT=7)(
            end else if(state==RUN&&!pause&&!finished&&!limit_hit&&!stop)launch(0,addr,wr,value);
          end
          if(!manual_mode&&(finished||limit_hit))begin
-           state<=STOPPING;stage<=DRAIN;terminal<=errors!=0?FAILED:COMPLETE;
+           state<=STOPPING;stage<=DRAIN;terminal<=errors!=0||presence>1?FAILED:COMPLETE;
          end
          if(manual_mode&&watchdog==0&&!manual_pending&&!cell_valid)begin
            state<=STOPPING;stage<=DRAIN;terminal<=OFF;

@@ -26,7 +26,29 @@ internal sealed class DemoBoard
     uint id;
     long expiry;
     byte[] rawConfig=Payload.Config(new());
+    ulong owner;
+    uint accepted;
+    Frame? cached;
     public Frame Execute(Frame r)
+    {
+        if(r.Type==1 && r.Command==5 && r.Payload.Length==8 && ReadUInt64LittleEndian(r.Payload)!=0)
+        {
+            ulong next=ReadUInt64LittleEndian(r.Payload);
+            if(next!=owner){owner=next;accepted=0;cached=null;lastSequence=null;}
+            return r with { Type=2 };
+        }
+        if(r.Command!=6)return Plain(r);
+        var b=r.Payload;
+        if(r.Type!=1 || b.Length is <13 or >45 || owner==0 || owner!=ReadUInt64LittleEndian(b))return new(4,6,r.Sequence,[2]);
+        uint key=ReadUInt32LittleEndian(b.AsSpan(8));
+        if(key==0||key<accepted)return new(4,6,r.Sequence,[2]);
+        if(key==accepted)return cached! with { Sequence=r.Sequence };
+        lastSequence=null;
+        var response=Plain(new(1,b[12],r.Sequence,b[13..]));
+        accepted=key;
+        return cached=new(2,6,r.Sequence,[..b[..12],..response.Type==2?(byte[])[0,..response.Payload]:response.Payload]);
+    }
+    Frame Plain(Frame r)
     {
         if (r.Type!=1) return new(4,r.Command,r.Sequence,[4]);
         try { return new(2,r.Command,r.Sequence,Respond(r)); }
@@ -52,9 +74,11 @@ internal sealed class DemoBoard
         {
             case HELLO: case GET_DEVICE_INFO:
                 response=new byte[16]; "DTP1"u8.CopyTo(response);
-                WriteUInt16LittleEndian(response.AsSpan(4),(ushort)MHz);response[7]=2;
-                WriteUInt32LittleEndian(response.AsSpan(8),20261226);return response;
-            case GET_CAPABILITIES: return BitConverter.GetBytes(0x3ffff);
+                WriteUInt16LittleEndian(response.AsSpan(4),(ushort)MHz);response[7]=2;response[6]=1;
+                WriteUInt32LittleEndian(response.AsSpan(8),200100);return response;
+            case GET_CAPABILITIES: return BitConverter.GetBytes(0x7ffff);
+            case 0x26:return [..rawConfig,..timing];
+            case 0x25:return new byte[8];
             case PING: return p;
             case SET_CONFIG:
                 config=Payload.ReadConfig(p,MHz); rawConfig=p; return [];
@@ -135,7 +159,8 @@ internal sealed class DemoBoard
         if(s.Algorithm.Length>0) b[1]=Payload.Algorithm([s.Algorithm]);
         b[3]=(byte)(s.Power?1:0); WriteUInt32LittleEndian(b.AsSpan(4),s.RunId);
         WriteInt32LittleEndian(b.AsSpan(8),s.Pass); WriteUInt16LittleEndian(b.AsSpan(12),(ushort)s.Address);
-        b[15]=(byte)(s.Pll?1:0);
+        b[14]=(byte)((s.Suboperation<<4)|(s.Reverse?64:0)|(s.Finished?128:0));
+        b[15]=(byte)((s.Pll?1:0)|((int)s.Presence<<1));
         WriteInt64LittleEndian(b.AsSpan(16),s.Reads);WriteInt64LittleEndian(b.AsSpan(24),s.Writes);
         WriteInt64LittleEndian(b.AsSpan(32),s.Errors);WriteInt64LittleEndian(b.AsSpan(40),s.Bits);
         WriteInt32LittleEndian(b.AsSpan(48),s.Unique); WriteUInt32LittleEndian(b.AsSpan(52),(uint)s.Dropped);

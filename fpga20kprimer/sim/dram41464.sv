@@ -7,6 +7,7 @@ module dram41464 #(parameter TPOWER=200000, TRP=90, TRAS=80, TRC=160, TAH=15, TA
  wire # (BOARD) r=ras|!enabled, c=cas|!enabled, w=we|!enabled, o=oe|!enabled;
  wire [7:0] # (BOARD) addr=a;
  wire [3:0] # (BOARD) din=dq;
+ reg [3:0] residual;
  reg [3:0] mem[0:65535],q;
  reg [7:0] row;
  time last[0:255],rise,fall,changed,powered,cc,dc;
@@ -45,6 +46,7 @@ module dram41464 #(parameter TPOWER=200000, TRP=90, TRAS=80, TRC=160, TAH=15, TA
    cc=$time;has_col=1;
    if(!w)begin
       if(!drive||!dir||disabled||!o||$isunknown(din)||$time-dc<5)$fatal(1,"write setup");
+      residual=din;
       if(fault!=9 || key!=bad || mem[key][0]!==1'b0)mem[key]=din;
       if(fault==10&&key==bad)mem[key^16'h1]=~mem[key^16'h1];
    end else begin
@@ -56,7 +58,7 @@ module dram41464 #(parameter TPOWER=200000, TRP=90, TRAS=80, TRC=160, TAH=15, TA
         6:if(row==bad[15:8])val=~val;
         7:if(addr==bad[7:0])val=~val;
         11:val=val^4;
-        14:val=~val;
+        14:val=~val;16:val=15;17:val=0;18:val=residual;19:val=val|4;
       endcase
       delay_ns=access_ns-($time-fall);
       if(delay_ns<access_ns/2)delay_ns=access_ns/2;

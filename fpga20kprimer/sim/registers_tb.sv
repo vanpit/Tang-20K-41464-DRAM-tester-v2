@@ -15,7 +15,7 @@ wire [63:0] timing;
 wire [31:0] trig;
 reg [3:0] nibble;
 always @(posedge clk)nibble<=lookup[3:0];
-registers regs(.crc_errors(32'd0),.framing_errors(32'd0),.run_id(32'd0),.snapshot(512'd0),.dq_counts(256'd0),
+registers regs(.health(64'd0),.crc_errors(32'd0),.framing_errors(32'd0),.run_id(32'd0),.snapshot(512'd0),.dq_counts(256'd0),
                .count(6'd0),.record(192'd0),.*);
 task send(input [7:0] code,input integer bytes,input [511:0] contents,input integer expected);
 begin

@@ -57,7 +57,7 @@ internal sealed partial class Shell
                 if (editing || n.Value is not decimal d) return;
                 profile.Values[k] = (double)d; UpdateTiming(true);
             };
-            rows.Children.Add(TimingRow(T(k, 13, Ink, true), n, ticks, effective, delta, st));
+            rows.Children.Add(TimingRow(T(k=="tRC"?"Koniec PHY":k=="tRP"?"RP min":k, 13, Ink, true), n, ticks, effective, delta, st));
         }
         void ChangeBudget()
         {
@@ -82,7 +82,7 @@ internal sealed partial class Shell
         var editor = Card(Row("Auto,*,Auto", header, new RowViewport(Scroll(rows), 4), validation));
         Grid.SetIsSharedSizeScope(editor, true);
         var diagram = Card(Row("Auto,*,Auto,Auto,Auto", Col("*,176,64", clockLegend, mode, Btn("1:1", wave.Reset)), wave,
-            Note("Plan cyfrowy, nie pomiar. Zieleń: szacowane okno danych. Fiolet: SAMPLE. Trigger: +3 takty. Widoki łączone pomijają oczekiwanie na kolejny rozkaz."),
+            Note("Plan cyfrowy, nie pomiar. Zieleń: szacowane okno danych. Fiolet: SAMPLE. Trigger: +3 takty. Koniec PHY ≠ odstęp RAS. Narzut handshake: krok 37,037 ns."),
             Note("Przeciągnij RAS↑, CAS↓, CAS↑ lub SAMPLE. Kółko: zoom. Przeciągnięcie tła: przesuwanie."),
             Peers(Btn("Odczytaj z urządzenia", () => Run(async () => SetProfile(await Device.ReadTimingAsync(), true))),
                 Btn("Zastosuj do urządzenia", () => Run(() => Device.ApplyAsync(ReadConfig()), "Zastosowano konfigurację"), Mint))));
@@ -225,7 +225,7 @@ internal sealed class Waveform : Control
                 int fire = Trigger switch { 1 when read || write => a, 2 when read => a, 3 when write => a, 4 when !write && !read => a, 5 => r, 6 when write || read => c, 7 when read => sample, _ => -1 };
                 Pulse(8, fire < 0 ? a : fire + 3, fire < 0 ? a : Math.Min(z, fire + 3 + WidthTicks), false, Amber);
                 DrawText(dc, "tRAS", X(r) + 4, Y(0), Mint); if (read || write) DrawText(dc, "tCAS", X(c) + 4, Y(1), Mint);
-                DrawText(dc, "tRP", X(rh) + 4, Y(0) + 4, Muted);
+                DrawText(dc, "RP min", X(rh) + 4, Y(0) + 4, Muted);
                 if (read || write) DrawText(dc, "tRCD", X(r) + 2, Bounds.Height - 24, Muted);
             }
         }

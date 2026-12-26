@@ -63,7 +63,7 @@ internal sealed class MemoryMap : Control, IDisposable
                 1 => 0xFFB454,
                 2 => 0xFF6969,
                 3 => 0xB18BFF,
-                _ => !error && data.Verified[i] != 0 ? 0x12665F : 0x1B2F40
+                _ => !error && data.Verified[i] != 0 ? data.Completed[i]!=0 && data.MapComplete ? 0x12665F : 0x23505B : data.Written[i]!=0 ? 0x2F425D : 0x1B2F40
             });
         }
         if (data.State == DeviceState.Running && data.Masks[data.Address] == 0) pixels[data.Address] = unchecked((int)0xff59ebc4);
@@ -78,8 +78,8 @@ internal sealed class MemoryMap : Control, IDisposable
                + originX + Math.Min(Count - 1, (int)((p.X - r.X) * Count / r.Width));
     }
     string Describe(int a) => $"0x{a:X4}   Y {a >> 8:X2}   X {a & 255:X2}   " + (data.Masks[a] != 0 ?
-        $"DQ {Convert.ToString(data.Masks[a], 2).PadLeft(4, '0')}   błędy: {(data.Hits[a] == 0 ? "≥1" : data.Hits[a] == 255 ? "≥255" : data.Hits[a])}" :
-        data.Verified[a] != 0 ? "OK" : "brak weryfikacji");
+        $"DQ {Convert.ToString(data.Masks[a], 2).PadLeft(4, '0')}   błędy: {(data.Dropped>0 ? $"≥{Math.Max(1,(int)data.Hits[a])} (niepełne)" : data.Hits[a] == 0 ? "≥1" : data.Hits[a] == 255 ? "≥255" : data.Hits[a])}" :
+        data.Completed[a]!=0 && data.MapComplete ? "pełny zestaw, bez błędu" : data.Verified[a]!=0 ? "porównano • wynik częściowy" : data.Written[a]!=0 ? "tylko zapis" : "brak weryfikacji");
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         var p = e.GetPosition(this);

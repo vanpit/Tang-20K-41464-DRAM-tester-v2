@@ -30,7 +30,7 @@ module top #(parameter MULT=7)(
  wire [511:0] payload,data,snapshot;
  wire [31:0] crc_errors,framing_errors,run_id,trig;
  wire [255:0] cfg,dq_counts;
- wire [63:0] timing;
+ wire [63:0] timing,health;
  wire start,manual,stop,pause,resume,cell_valid,cell_done,busy,error,clearing;
  wire [15:0] lookup;
  wire [3:0] nibble,dout;
@@ -41,11 +41,11 @@ module top #(parameter MULT=7)(
     crc_errors,framing_errors,|event_id,event_id,run_id);
  registers #(.MULT(MULT)) regs(clk,rst,button,request,cmd,len,payload,respond,status,size,data,
     crc_errors,framing_errors,run_id,state,snapshot,dq_counts,busy,error,clearing,cell_done,count,record,nibble,
-    lookup,cfg,timing,trig,start,manual,stop,pause,resume,cell_valid,leds);
+    lookup,cfg,timing,trig,start,manual,stop,pause,resume,cell_valid,leds,health);
  controller #(.MULT(MULT)) core(clk,fast,rst,fast_rst,start,manual,stop,pause,resume,cell_valid,cmd==8'h41,
     payload[15:0],payload[19:16],cfg,timing,trig,payload[7:0],lookup,nibble,record,count,dq_counts,snapshot,
     run_id,state,power,enabled,busy,cell_done,error,clearing,event_id,
-    dram_ras,dram_cas,dram_we,dram_oe,dram_io_chip_dir,disabled,drive,dram_addr,oscilloscope_trigger,dout,dram_io);
+    dram_ras,dram_cas,dram_we,dram_oe,dram_io_chip_dir,disabled,drive,dram_addr,oscilloscope_trigger,dout,dram_io,health);
  // Independent of both running clocks when LOCK falls.
  assign dram_power_sw=power&&!rst;
  assign dram_addr_chip_ce=!enabled||rst;
@@ -54,6 +54,6 @@ module top #(parameter MULT=7)(
  assign dram_io=drive&&!rst&&enabled?dout:4'bz;
  wire lamp_test=leds[7]&&!busy&&!rst;
  assign led_ready=lamp_test?!leds[0]:rst||busy;
- assign led_ok=lamp_test?!leds[1]:state!=7||rst;
+ assign led_ok=lamp_test?!leds[1]:state!=7||snapshot[123:121]!=1||rst;
  assign led_fail=lamp_test?!leds[2]:!(state==8||state==10);
 endmodule

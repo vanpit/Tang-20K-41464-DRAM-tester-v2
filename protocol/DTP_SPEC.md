@@ -1,3 +1,11 @@
+# Rozszerzenie DTP 1.1 (firmware 0201, build 200100)
+
+Ramka nadal v1. Wymagany bit 18 CAPABILITIES; aplikacja odrzuca starsze firmware. Poniższe zmiany mają pierwszeństwo przed opisem bazowym.
+
+- 05 OPEN: losowe niezerowe u64 sesji, echo. Nowa sesja unieważnia cache, nie zatrzymuje testu. 06 MUTATE: u64 sesji, monotoniczne u32 od 1, u8 oryginalnego kodu, argumenty. Odpowiedź: sesja, token, u8 status, dane (START: u32 Run ID). Dotyczy 11/12/14/20–23/41–44 hex. Jeden klient, jedno żądanie naraz; retransmisja identyczna, token nie może być ponownie przydzielony innym argumentom. Powtórzenie ostatniego tokenu odtwarza odpowiedź, starszy odrzucony. Po resecie wymagane OPEN; odczytaj STATUS przed nową mutacją. Po OPEN RTL odrzuca mutacje bez koperty. To nie jest uwierzytelnianie.
+- 25 HEALTH: u32 licznik utrat od konfiguracji, następny u32 b2 utrata po LOCK (0: cold boot), b3 ostatnia utrata podczas testu, b4–7 widziane zera, b8–11 jedynki, b12–15 błędy DUT, b16–21 liczba ukończonych operacji DUT. 26 aktywna para CONFIG+TIMINGS, 40 B.
+- CONFIG @1 b6 pomiń DUT (laboratorium), b7 kontynuuj mimo błędu. STATUS @14 b0–3 DQ, b4–5 suboperacja, b6 malejąco, b7 koniec sekwencji; @15 b0 LOCK, b1–3 DUT (0 niesprawdzony, 1 odpowiada, 2 stała, 3 zablokowana linia, 4 podejrzenie). Indeks ukończonych operacji = reads+writes. PASS przy b6 jest warunkowy.
+
 # DTP 1 — DRAM Tester Protocol
 
 Transport dupleksowy UART 8N1, bez kontroli przepływu. Wersja Primer: 115200 baud;
